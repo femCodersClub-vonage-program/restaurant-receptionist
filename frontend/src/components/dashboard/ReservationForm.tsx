@@ -160,10 +160,11 @@ function toOutcome(
         `Available in ${SESSION_TITLES[result.diningSession]}: ${result.availableCapacity}. Requested: ${result.requestedPartySize}. No reservation was made.`,
       );
     case "unconfirmed":
-      // The form date can differ from the dashboard date, so name it explicitly.
       return errorOutcome(
         "Reservation not confirmed",
-        `The reservation service could not confirm the reservation. Open the dashboard for ${formatReadableDate(reservationDate)} and refresh to check whether it was saved before trying again.`,
+        reservationDate
+          ? `The reservation service could not confirm the reservation. Open the dashboard for ${reservationDate} and refresh to check whether it was saved before trying again.`
+          : "The reservation service could not confirm the reservation. Check the reservation details and refresh the dashboard before trying again.",
       );
     case "failed":
       return errorOutcome("Reservation not made", result.message);
@@ -229,6 +230,7 @@ function ReservationFields({
             <Input
               {...controlProps}
               {...inputProps}
+              className="disabled:opacity-50"
               name={key}
               value={values[key]}
               onChange={onChange(key)}
@@ -243,8 +245,10 @@ function ReservationFields({
 function useFormFocus(
   formRef: RefObject<HTMLFormElement | null>,
   feedbackRef: RefObject<HTMLDivElement | null>,
+  pendingRef: RefObject<HTMLParagraphElement | null>,
   feedback: Feedback | null,
   fieldErrors: Partial<Record<FieldKey, string>>,
+  submitting: boolean,
 ) {
   useEffect(() => {
     formRef.current?.querySelector("input")?.focus();
@@ -255,6 +259,12 @@ function useFormFocus(
       feedbackRef.current?.focus();
     }
   }, [feedback, feedbackRef]);
+
+  useEffect(() => {
+    if (submitting) {
+      pendingRef.current?.focus();
+    }
+  }, [submitting, pendingRef]);
 
   // Focus runs after render so the error text and aria-describedby already exist.
   useEffect(() => {
@@ -342,6 +352,7 @@ export function ReservationForm({
   const headingId = useId();
   const formRef = useRef<HTMLFormElement>(null);
   const feedbackRef = useRef<HTMLDivElement>(null);
+  const pendingRef = useRef<HTMLParagraphElement>(null);
   const {
     values,
     fieldErrors,
@@ -356,7 +367,7 @@ export function ReservationForm({
     onBusyChange,
   });
 
-  useFormFocus(formRef, feedbackRef, feedback, fieldErrors);
+  useFormFocus(formRef, feedbackRef, pendingRef, feedback, fieldErrors, submitting);
 
   return (
     <Card className="p-6">
@@ -397,7 +408,7 @@ export function ReservationForm({
           before submitting.
         </p>
 
-        <p role="status" className="sr-only">
+        <p ref={pendingRef} role="status" tabIndex={-1} className="text-body text-foreground-muted">
           {submitting ? "Saving reservation…" : ""}
         </p>
 

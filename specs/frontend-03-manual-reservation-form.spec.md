@@ -2,7 +2,7 @@
 
 > Issue: [#29](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/29)
 > Status: ready
-> Last updated: 2026-11-17
+> Last updated: 2026-11-28
 
 ---
 
@@ -40,7 +40,7 @@ Add an accessible form to the staff dashboard that submits the approved manual-c
 
 - Business rules: [RN-01](../docs/business-rules.md#rn-01-capacity-by-service), [RN-03](../docs/business-rules.md#rn-03-reservation-arrival-windows), [RN-07](../docs/business-rules.md#rn-07-staff-dashboard-and-manual-reservations).
 - Related ADRs: [ADR-002](../docs/adr/002-establish-initial-repository-layout.md).
-- Open questions: none for this published form slice beyond the approved API contract. RN-08 approves Spanish contact numbers and a shared SMS eligibility policy; adding the simple manual eligibility control and wiring its notification trigger requires reviewed follow-up scope after the telephone journey is validated.
+- Open questions for mentor review: the displayed date and time formats of the native controls depend on browser locale, and the form action is placed beside the dashboard refresh rather than in the header. These presentation choices are not product decisions. RN-08 approves Spanish contact numbers and a shared SMS eligibility policy; adding the simple manual eligibility control and wiring its notification trigger requires reviewed follow-up scope after the telephone journey is validated.
 
 ## Technical design
 
@@ -50,7 +50,9 @@ Consume the approved [manual creation contract](backend-05-manual-reservation-ap
 
 ### Frontend
 
-Extend the staff dashboard using the established UI components. Treat server validation and capacity results as authoritative. Keep the submitted date and the displayed selected date consistent after success.
+Extend the staff dashboard using the established UI components. The form is collapsible and initially closed. Treat server validation and capacity results as authoritative. After confirmed success, select and reload the submitted date.
+
+Network failures, server failures, and a 15-second timeout leave the save unconfirmed: staff are asked to check and refresh the dashboard before retrying. This reduces the risk of a duplicate but cannot guarantee one was not created.
 
 ### Data and migrations
 
@@ -82,7 +84,7 @@ Use visible labels, required indicators, linked help/error text, visible focus, 
 
 ## Dependencies and environment
 
-- [ ] Blocked by [#9](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/9), [#10](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/10), [#11](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/11), and the approved manual-creation API being merged.
+- [x] Dependencies [#9](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/9), [#10](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/10), [#11](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/11), and the manual-creation API [#28](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/28) are complete, as recorded in #29.
 - [ ] Coordinate the final placement and refresh behaviour with the dashboard data flow delivered by #11.
 
 ## Notes
