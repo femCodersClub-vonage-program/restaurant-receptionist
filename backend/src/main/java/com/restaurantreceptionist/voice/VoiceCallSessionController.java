@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -115,6 +116,13 @@ public class VoiceCallSessionController {
 	ResponseEntity<ProblemDetail> handleSessionNotFound(VoiceCallSessionNotFoundException exception) {
 		ProblemDetail problem = ProblemDetails.forStatusAndDetail(
 			HttpStatus.INTERNAL_SERVER_ERROR, "The call session could not be located after creation.");
+		return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(problem);
+	}
+
+	@ExceptionHandler(DataAccessException.class)
+	ResponseEntity<ProblemDetail> handlePersistenceFailure(DataAccessException exception) {
+		ProblemDetail problem = ProblemDetails.forStatusAndDetail(
+			HttpStatus.INTERNAL_SERVER_ERROR, "A persistence failure occurred; Vonage may retry.");
 		return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(problem);
 	}
 
