@@ -79,7 +79,7 @@ type ReasonMessage = (label: string, arrivalWindowsHint: string) => string;
 const REASON_MESSAGES: Record<string, ReasonMessage> = {
   MISSING: (label) => `${label} is required.`,
   INVALID_FORMAT: () =>
-    "Enter a valid Spanish phone number, such as 600 000 000.",
+    "Enter a Spanish phone number with nine digits starting with 6, 7, 8, or 9.",
   PAST_DATE: () => "The reservation date cannot be in the past.",
   TIME_NOT_IN_FUTURE: () => "Choose a time later than the current time.",
   OUTSIDE_ARRIVAL_WINDOW: (_label, hint) =>
@@ -183,7 +183,7 @@ const FIELDS: FieldDefinition[] = [
   {
     key: "phoneNumber",
     helpText: () =>
-      "Spanish number, for example 600 000 000 or +34 600 000 000.",
+      "Nine digits starting with 6, 7, 8, or 9. The +34 prefix, spaces, and hyphens are optional.",
     inputProps: { type: "tel", inputMode: "tel", autoComplete: "off" },
   },
   {
