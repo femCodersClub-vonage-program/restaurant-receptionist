@@ -1,9 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Plus } from "lucide-react";
 
 import { Alert, Button, Header, Input } from "@/components/ui";
-import { ServiceSection } from "@/components/dashboard";
+import { ReservationForm, ServiceSection } from "@/components/dashboard";
+import { formatReadableDate } from "@/lib/dates";
 import {
   fetchReservationsByDate,
   type DiningSessionKey,
@@ -23,6 +25,10 @@ const SESSIONS: SessionDescriptor[] = [
   { key: "DINNER", title: "Dinner", arrivalWindow: "20:00–23:30" },
 ];
 
+const ARRIVAL_WINDOWS_HINT = SESSIONS.map(
+  (session) => `${session.title} ${session.arrivalWindow}`,
+).join(", ");
+
 const GENERIC_ERROR =
   "Reservation data could not be loaded. Please try again.";
 
@@ -40,22 +46,14 @@ function todayInEuropeMadrid(): string {
   return `${value("year")}-${value("month")}-${value("day")}`;
 }
 
-function formatReadableDate(date: string): string {
-  const [year, month, day] = date.split("-").map(Number);
-  const parsed = new Date(Date.UTC(year, month - 1, day));
-  return new Intl.DateTimeFormat("en-GB", {
-    timeZone: "UTC",
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-  }).format(parsed);
-}
-
 export default function DashboardView() {
   const [date, setDate] = useState<string>(() => todayInEuropeMadrid());
   const [data, setData] = useState<ReservationsResponse | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState<string>("");
+  const [formOpen, setFormOpen] = useState(false);
+  const [formBusy, setFormBusy] = useState(false);
+  const toggleButtonRef = useRef<HTMLButtonElement>(null);
   const latestRequestRef = useRef(0);
 
   const status: DashboardStatus =
@@ -106,6 +104,18 @@ export default function DashboardView() {
     loadForDate(date);
   }
 
+  function handleReservationCreated(reservationDate: string) {
+    setDate(reservationDate);
+    setData(null);
+    setErrorMessage(null);
+    loadForDate(reservationDate);
+  }
+
+  function handleCloseForm() {
+    setFormOpen(false);
+    toggleButtonRef.current?.focus();
+  }
+
   return (
     <main className="mx-auto flex w-full max-w-4xl flex-col gap-8 p-6">
       <Header
@@ -130,14 +140,36 @@ export default function DashboardView() {
             onChange={(event) => handleDateChange(event.target.value)}
           />
         </div>
-        <Button
-          variant="secondary"
-          loading={status === "loading"}
-          onClick={handleRefresh}
-        >
-          Refresh
-        </Button>
+        <div className="flex gap-3 sm:ml-auto">
+          <Button
+            variant="secondary"
+            loading={status === "loading"}
+            onClick={handleRefresh}
+          >
+            Refresh
+          </Button>
+          <Button
+            ref={toggleButtonRef}
+            aria-expanded={formOpen}
+            aria-controls={formOpen ? "new-reservation-form" : undefined}
+            disabled={formBusy}
+            onClick={() => setFormOpen((open) => !open)}
+          >
+            <Plus className="size-4" aria-hidden="true" />
+            New reservation
+          </Button>
+        </div>
       </div>
+
+      {formOpen && (
+        <ReservationForm
+          defaultDate={date}
+          arrivalWindowsHint={ARRIVAL_WINDOWS_HINT}
+          onCreated={handleReservationCreated}
+          onBusyChange={setFormBusy}
+          onClose={handleCloseForm}
+        />
+      )}
 
       {status === "error" ? (
         <Alert variant="error" title="Could not load reservations">
