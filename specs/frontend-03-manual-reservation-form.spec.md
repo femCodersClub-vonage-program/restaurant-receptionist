@@ -74,13 +74,17 @@ Use visible labels, required indicators, linked help/error text, visible focus, 
 
 ### Automated
 
-- [ ] Run `npm run lint` and `npm run build`.
+- [x] Run `npm run lint` and `npm run build`.
 - [ ] Add focused tests only if frontend test tooling has been approved by then; do not add a test dependency in this issue.
+
+Local lint passed. The build passed on retry after an initial `SecurityFatalError`; Next.js reported a known security vulnerability and recommended an upgrade. No dependency upgrade was made.
 
 ### Manual verification
 
-- [ ] Verify keyboard and narrow-viewport entry, pending/duplicate-submit behaviour, success, validation, insufficient capacity, and network failure with fictional data.
-- [ ] Verify that dashboard capacity changes only after the backend confirms persistence.
+- [x] Verify keyboard and narrow-viewport entry, pending/duplicate-submit behaviour, success, validation, insufficient capacity, and network failure with fictional data.
+- [x] Verify that dashboard capacity changes only after the backend confirms persistence.
+
+The author verified full form interaction at 320 px and rechecked the pending state with keyboard and a screen reader after the recent changes. The open form and its controls were also checked for horizontal overflow at 320 px.
 
 ## Dependencies and environment
 
