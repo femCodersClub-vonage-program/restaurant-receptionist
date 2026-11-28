@@ -140,7 +140,7 @@ export default function DashboardView() {
             onChange={(event) => handleDateChange(event.target.value)}
           />
         </div>
-        <div className="flex gap-3 sm:ml-auto">
+        <div className="flex flex-wrap gap-3 sm:ml-auto">
           <Button
             variant="secondary"
             loading={status === "loading"}

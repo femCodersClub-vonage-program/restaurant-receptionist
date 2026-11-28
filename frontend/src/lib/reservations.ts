@@ -58,16 +58,16 @@ export type CreateReservationResult =
       availableCapacity: number;
       requestedPartySize: number;
     }
+  | { outcome: "unconfirmed" }
   | { outcome: "failed"; message: string };
 
 const GENERIC_ERROR =
   "Reservation data could not be loaded. Please try again.";
 
-const CREATE_UNCONFIRMED_ERROR =
-  "The reservation service could not confirm the reservation. Refresh the dashboard to check whether it was saved before trying again.";
-
 const CREATE_GENERIC_ERROR =
   "The reservation could not be created. Please try again.";
+
+const CREATE_TIMEOUT_MS = 15_000;
 
 const RESERVATION_FIELDS: readonly ReservationFieldKey[] = [
   "FIRST_NAME",
@@ -123,6 +123,7 @@ async function postReservation(
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(request),
+      signal: AbortSignal.timeout(CREATE_TIMEOUT_MS),
     });
   } catch {
     return null;
@@ -157,11 +158,11 @@ function toCapacityResult(
   return null;
 }
 
+// Network errors, timeouts and 5xx leave it unknown whether the reservation was saved.
 function toFailedResult(status: number): CreateReservationResult {
-  return {
-    outcome: "failed",
-    message: status >= 500 ? CREATE_UNCONFIRMED_ERROR : CREATE_GENERIC_ERROR,
-  };
+  return status >= 500
+    ? { outcome: "unconfirmed" }
+    : { outcome: "failed", message: CREATE_GENERIC_ERROR };
 }
 
 export async function createReservation(
@@ -169,7 +170,7 @@ export async function createReservation(
 ): Promise<CreateReservationResult> {
   const response = await postReservation(request);
   if (!response) {
-    return { outcome: "failed", message: CREATE_UNCONFIRMED_ERROR };
+    return { outcome: "unconfirmed" };
   }
 
   switch (response.status) {

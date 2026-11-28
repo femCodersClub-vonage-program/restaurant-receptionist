@@ -117,19 +117,19 @@ interface Outcome {
   fieldErrors?: Partial<Record<FieldKey, string>>;
 }
 
+function errorOutcome(title: string, message: string): Outcome {
+  return { feedback: { variant: "error", title, message } };
+}
+
 function toInvalidOutcome(
   result: Extract<CreateReservationResult, { outcome: "invalid" }>,
   arrivalWindowsHint: string,
 ): Outcome {
   if (result.field === null) {
-    return {
-      feedback: {
-        variant: "error",
-        title: "Reservation not made",
-        message:
-          "The reservation details are not valid. Check them and try again.",
-      },
-    };
+    return errorOutcome(
+      "Reservation not made",
+      "The reservation details are not valid. Check them and try again.",
+    );
   }
   const key = FIELD_KEYS[result.field];
   return {
@@ -155,21 +155,18 @@ function toOutcome(
     case "invalid":
       return toInvalidOutcome(result, arrivalWindowsHint);
     case "insufficient-capacity":
-      return {
-        feedback: {
-          variant: "error",
-          title: "Not enough capacity",
-          message: `Available in ${SESSION_TITLES[result.diningSession]}: ${result.availableCapacity}. Requested: ${result.requestedPartySize}. No reservation was made.`,
-        },
-      };
+      return errorOutcome(
+        "Not enough capacity",
+        `Available in ${SESSION_TITLES[result.diningSession]}: ${result.availableCapacity}. Requested: ${result.requestedPartySize}. No reservation was made.`,
+      );
+    case "unconfirmed":
+      // The form date can differ from the dashboard date, so name it explicitly.
+      return errorOutcome(
+        "Reservation not confirmed",
+        `The reservation service could not confirm the reservation. Open the dashboard for ${formatReadableDate(reservationDate)} and refresh to check whether it was saved before trying again.`,
+      );
     case "failed":
-      return {
-        feedback: {
-          variant: "error",
-          title: "Reservation not confirmed",
-          message: result.message,
-        },
-      };
+      return errorOutcome("Reservation not made", result.message);
   }
 }
 
@@ -219,6 +216,7 @@ function ReservationFields({
 }: ReservationFieldsProps) {
   return (
     <fieldset disabled={disabled} className="grid min-w-0 gap-4 sm:grid-cols-2">
+      <legend className="sr-only">Reservation details</legend>
       {FIELDS.map(({ key, helpText, inputProps }) => (
         <FormField
           key={key}
