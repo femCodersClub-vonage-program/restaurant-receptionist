@@ -2,7 +2,7 @@
 
 > Related issues: [#35](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/35), [#36](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/36), [#37](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/37)
 > Status: #35 entry, routes, greeting, and PostgreSQL session design approved; implementation in progress. #36 and #37 remain planned.
-> Last updated: 2026-11-27
+> Last updated: 2026-11-28
 
 ---
 
@@ -18,8 +18,8 @@ Connect a guided Voice flow to the existing reservation services. Capture and va
 
 | Issue | Deliverable | Readiness and dependencies |
 | --- | --- | --- |
-| [#56](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/56) | Provide the shared signature verifier for incoming Vonage Voice webhooks. | #35 can use a verifier double during development and must integrate the real verifier before closure. |
-| [#35](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/35) | Handle an incoming call, maintain the minimal call session, and deduplicate repeated events. | Approved: separate Voice controller, `POST` answer/event routes, greeting-only `es-ES` NCCO, PostgreSQL session keyed by call-leg `uuid` with `V3`, and 20-minute expiry. Start with a verifier double and integrate #56 before closure. |
+| [#56](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/56) | Provide the shared signature verifier for incoming Vonage Voice webhooks. | Integrated and tested by #35. |
+| [#35](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/35) | Handle an incoming call, maintain the minimal call session, and deduplicate repeated events. | Approved: separate Voice controller, `POST` answer/event routes, greeting-only `es-ES` NCCO, PostgreSQL session keyed by call-leg `uuid` with `V3`, 20-minute expiry, 30-day retention with batched cleanup, and the shared #56 verifier (integrated and tested). |
 | [#36](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/36) | Ask for the required fields, validate them, handle silence/invalid input, three attempts per field, and one-field correction. | Depends on #35. Agree the validated handoff to #37 with its owner. |
 | [#37](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/37) | Read back details, require affirmative confirmation, call #7 for atomic creation, and use #19 for the same-date alternative when needed. | Start after the #35 session model and the validated data and state from #36 are agreed and recorded. Close after integration with the merged #36 flow and verification that a confirmation creates at most one reservation. |
 
@@ -68,9 +68,9 @@ The delivery map distinguishes prerequisites for starting each slice from integr
 
 The mentor confirmed the following for #35 on 2026-11-23:
 
-1. A separate Voice `CallController` owns `POST /api/webhooks/vonage/voice/answer` and `POST /api/webhooks/vonage/voice/event`. The Answer webhook must be configured as `POST` in the Vonage Dashboard; the #51 controlled test used the `GET` default.
+1. A separate Voice `VoiceCallSessionController` owns `POST /api/webhooks/vonage/voice/answer` and `POST /api/webhooks/vonage/voice/event`. The Answer webhook must be configured as `POST` in the Vonage Dashboard; the #51 controlled test used the `GET` default.
 2. The minimal call session is stored in PostgreSQL, keyed by the call-leg `uuid`, with `conversation_uuid` kept for correlation. The migration is `V3__create_voice_call_sessions.sql`; [#53](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/53) owns `V2`.
-3. Signature verification uses the shared verifier owned by [#56](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/56). #35 develops against a verifier double and must integrate the real verifier before closure; the JWT library is selected in #56.
+3. Signature verification uses the shared verifier owned by [#56](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/56). The real verifier is integrated and tested; the JWT library is selected in #56.
 4. Every publicly exposed Voice endpoint requires a valid signature, including the demo. A missing signature returns `503` so Vonage can retry with a signed request; an invalid signature returns `401`. Neither case mutates session state. When `application_id` is present, it must match the configured application.
 5. Session creation uses a unique constraint on `uuid` plus optimistic locking with `@Version`. Two simultaneous `answer` requests create one session, and a repeated `answer` preserves the current step. A `completed` that arrives before a delayed `answer` must prevent the later request from opening an active session.
 6. Inactivity expiry defaults to 20 minutes and is configurable. Terminal-session retention (30 days, configurable) and batched cleanup through a scheduled job are approved and implemented; late-callback handling is documented below.
@@ -83,7 +83,7 @@ The mentor confirmed the following for #35 on 2026-11-23:
 
 #### Controller, routes, and methods
 
-Add a `CallController` for the Voice webhooks, separate from `ReservationCreationController` (dashboard consumer). The consumers, lifecycle, and authentication differ, so keeping them apart avoids coupling the two integrations.
+Add a `VoiceCallSessionController` for the Voice webhooks, separate from `ReservationCreationController` (dashboard consumer). The consumers, lifecycle, and authentication differ, so keeping them apart avoids coupling the two integrations.
 
 | Method | Route | Purpose |
 | --- | --- | --- |
@@ -156,14 +156,15 @@ The `detail` field is documented per status: `unanswered` carries `unavailable` 
 - Rely on the unique `uuid` constraint and catch `DataIntegrityViolationException` (or use `INSERT ... ON CONFLICT`) so a concurrent answer re-reads the winning row.
 - Use `@Version` for updates. On an optimistic-lock conflict, the failed transaction rolls back first and the handler then re-reads in a fresh transaction and re-evaluates; apply only a non-regressing transition.
 - Session creation and event updates run in transactions.
-- A terminal event that finds no session is handled the same way regardless of why no session exists. When the `answer` webhook never arrived (or `completed` arrived first), the tombstone is required so a delayed `answer` cannot reopen the call. When the record was already deleted by cleanup, the event is indistinguishable from that case, so a redundant tombstone is persisted and is removed again by the next cleanup run.
+- A terminal event that finds no session is handled the same way regardless of why no session exists. When the `answer` webhook never arrived (or `completed` arrived first), the tombstone is required so a delayed `answer` cannot reopen the call. When the record was already deleted by cleanup, the event is indistinguishable from that case, so a redundant tombstone is persisted and is deleted when it reaches the configured retention cutoff.
 
 #### HTTP responses
 
 | Code | Condition |
 | --- | --- |
 | `200` with NCCO | Valid answer, including a repeated answer on an active session; return the current-step NCCO. |
-| `200`/`204` | Acknowledged event: duplicate, non-applicable status, unknown or absent `uuid` that can only be logged, or delayed answer on a terminal tombstone. No state change. |
+| `204` | A terminal event (`completed`, `rejected`, or `failed`) that changes an active session to `ABANDONED`. |
+| `204` | A duplicate or ignored event, a delayed answer on a terminal tombstone, or an event with an unknown or absent `uuid` that can only be logged; no state change. |
 | `503` | Missing signature (no header, no `Bearer` scheme, or no JWT), including the documented unsigned-callback edge case. No state change; Vonage may retry. |
 | `401` | Invalid signature or claims, or an `application_id` mismatch. No state change. |
 | `400` | Malformed callback payload, such as an answer without required documented fields. No state change. |
@@ -183,8 +184,8 @@ An event with an unknown or absent `uuid` is acknowledged rather than rejected, 
 - The 20-minute inactivity default is approved. Keep the timeout configurable (`voice.inactivity-timeout`) and use the injected `Clock` for deterministic tests.
 - Approved: retain terminal sessions for 30 days (configurable, `voice.retention-period`) to absorb late callbacks and support diagnostics. The provider retry window is not verified, so this is a safety margin rather than a derived value.
 - Approved: a scheduled maintenance job marks stale `ACTIVE` sessions `EXPIRED` and deletes terminal sessions older than the retention period in bounded batches (`voice.cleanup-batch-size`).
-- A terminal callback that arrives after the record has been cleaned up is treated like any terminal event with no session: a fresh tombstone is persisted (see "State transitions and idempotency"), because it cannot be distinguished from a callback that preceded the first answer. That redundant tombstone is removed again by the next cleanup run.
-- Limitation: a delayed `answer` that arrives after cleanup deleted the terminal record cannot be distinguished from a genuine new call and may open a new `ACTIVE` session. Because the retention period (30 days) far exceeds the provider retry window, this is a theoretical residual risk; it is documented rather than mitigated until the retry window is verified.
+- A terminal callback that arrives after the record has been cleaned up is treated like any terminal event with no session: a fresh tombstone is persisted (see "State transitions and idempotency"), because it cannot be distinguished from a callback that preceded the first answer. That redundant tombstone is deleted when it reaches the configured retention cutoff.
+- Limitation: a delayed `answer` that arrives after cleanup deleted the terminal record cannot be distinguished from a genuine new call and may open a new `ACTIVE` session. This residual risk is documented rather than mitigated until the provider retry window is verified.
 
 ### Data and migrations
 
@@ -230,18 +231,18 @@ Every publicly exposed Voice endpoint requires the signed JWT enforced by the sh
 ### Automated
 
 - [ ] For #36/#37, test the guided state transitions, attempt counts, corrections, alternatives, final confirmation, abandonment, and repeated events with provider doubles.
-- [ ] Verify a valid answer creates one `ACTIVE` session with the initial `current_step` and returns the `es-ES` greeting NCCO without `bargeIn` or `input`.
-- [ ] Verify two simultaneous answers against PostgreSQL create one session and both return the current-step NCCO.
-- [ ] Verify a repeated answer preserves `current_step` and does not create a second session.
-- [ ] Verify `completed` before a delayed answer persists a terminal tombstone and the later answer does not open an active session.
-- [ ] Verify `completed`, `rejected`, and `failed` terminate an active session, duplicate or out-of-order events do not regress state, and unknown or absent `uuid` is acknowledged and logged; only terminal events create a tombstone.
-- [ ] Verify two concurrent terminal events terminate the same session exactly once, and that the losing transaction rolls back before the handler re-reads in a fresh transaction.
-- [ ] Verify that an event with neither `status` nor `reason` is acknowledged without a `5xx`, and that raw `detail`/`reason` values are mapped to categories rather than stored or logged verbatim.
-- [ ] Verify a missing signature returns `503`, an invalid signature or claims and an `application_id` mismatch return `401`, and valid signed requests are processed; rejected requests leave state unchanged.
-- [ ] Verify the 20-minute inactivity expiry with the injected `Clock`, and that the scheduled job deletes terminal sessions older than the retention period in bounded batches while keeping recent ones.
+- [x] Verify a valid answer creates one `ACTIVE` session with the initial `current_step` and returns the `es-ES` greeting NCCO without `bargeIn` or `input`.
+- [x] Verify two simultaneous answers against PostgreSQL create one session and both return the current-step NCCO.
+- [x] Verify a repeated answer preserves `current_step` and does not create a second session.
+- [x] Verify `completed` before a delayed answer persists a terminal tombstone and the later answer does not open an active session.
+- [x] Verify `completed`, `rejected`, and `failed` terminate an active session, duplicate or out-of-order events do not regress state, and unknown or absent `uuid` is acknowledged and logged; only terminal events create a tombstone.
+- [x] Verify two concurrent terminal events terminate the same session exactly once, and that the losing transaction rolls back before the handler re-reads in a fresh transaction.
+- [x] Verify that an event with neither `status` nor `reason` is acknowledged without a `5xx`, and that raw `detail`/`reason` values are mapped to categories rather than stored or logged verbatim.
+- [x] Verify a missing signature returns `503`, an invalid signature or claims and an `application_id` mismatch return `401`, and valid signed requests are processed; rejected requests leave state unchanged.
+- [x] Verify the 20-minute inactivity expiry with the injected `Clock`, and that the scheduled job deletes terminal sessions older than the retention period in bounded batches while keeping recent ones.
 - [ ] Verify a database failure returns `5xx` so Vonage can retry.
-- [ ] Use PostgreSQL-backed Testcontainers tests for persisted state, constraints, and concurrency, and for the final handoff to #7.
-- [ ] Use a verifier double in #35 and re-run the signature scenarios against the #56 verifier before closure.
+- [x] Use PostgreSQL-backed Testcontainers tests for persisted state, constraints, and concurrency, and for the final handoff to #7.
+- [x] Verify the signature scenarios against the shared #56 verifier (integrated; no double required).
 
 ### Manual verification
 
@@ -251,7 +252,7 @@ Every publicly exposed Voice endpoint requires the signed JWT enforced by the sh
 ## Dependencies and notes
 
 - [x] The completed #26 research is the provider baseline.
-- [ ] #56 provides the shared signature verifier; integrate it before closing #35.
-- [ ] #53 owns migration `V2`; confirm `V3` does not collide with `develop` before merge.
+- [x] #56 provides the shared signature verifier; integrated and tested.
+- [x] #53 owns migration `V2`; `V3` does not collide with `develop`.
 - [ ] #37 connects the call session to the persisted reservation outcome and sets `COMPLETED`.
 - Open questions outside #35: the stable idempotency key (`jti` is not retry-stable) and the exact retry/duplicate-delivery schedule.
