@@ -38,4 +38,11 @@ class VoiceFailureMessageTests {
 	void endCallStatesThatNoReservationWasMade() {
 		assertThat(VoiceFailureMessage.END_CALL.text()).contains("ninguna reserva");
 	}
+
+	@Test
+	void outcomeUnknownClaimsNeitherSuccessNorFailure() {
+		String text = VoiceFailureMessage.END_CALL_OUTCOME_UNKNOWN.text().toLowerCase(Locale.ROOT);
+
+		assertThat(text).doesNotContain("ninguna reserva", "no se ha completado", "no se ha realizado");
+	}
 }
