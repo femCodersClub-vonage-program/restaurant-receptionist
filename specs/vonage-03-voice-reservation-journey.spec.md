@@ -241,7 +241,8 @@ Every publicly exposed Voice endpoint requires the signed JWT enforced by the sh
 - [x] Verify a missing signature returns `503`, an invalid signature or claims and an `application_id` mismatch return `401`, and valid signed requests are processed; rejected requests leave state unchanged.
 - [x] Verify the 20-minute inactivity expiry with the injected `Clock`, and that the scheduled job deletes terminal sessions older than the retention period in bounded batches while keeping recent ones.
 - [ ] Verify a database failure returns `5xx` so Vonage can retry.
-- [x] Use PostgreSQL-backed Testcontainers tests for persisted state, constraints, and concurrency, and for the final handoff to #7.
+- [x] Use PostgreSQL-backed Testcontainers tests for persisted state, constraints, and concurrency.
+- [ ] Verify the final handoff to #7 (create confirmed reservation service), which belongs to #37 and has not been implemented yet.
 - [x] Verify the signature scenarios against the shared #56 verifier (integrated; no double required).
 
 ### Manual verification
