@@ -95,7 +95,7 @@ VONAGE_PRIVATE_KEY_PATH=<local path to your private key>
 VONAGE_SMS_FROM=<sender enabled for your account>
 ```
 
-Keep the private key outside the repository. Do not copy its contents into `.env`, source files, or logs. `VONAGE_APPLICATION_ID` is also used by optional webhook verification. When outbound Messages is disabled, no provider request is made; a notification request is recorded as unavailable. Automated tests use doubles and do not send SMS.
+Keep the private key outside the repository. Do not copy its contents into `.env`, source files, or logs. `VONAGE_APPLICATION_ID` is also used by optional webhook verification. When outbound Messages is disabled, no provider request or notification record is created. Automated tests use doubles and do not send SMS.
 
 ## Run the backend locally
 
