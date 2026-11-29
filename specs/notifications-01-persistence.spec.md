@@ -14,7 +14,7 @@ RN-06 and RN-08 require an SMS request after a confirmed reservation is persiste
 
 ## Proposed solution
 
-Build the journey in bounded slices: persist notification state, request an eligible SMS after a confirmed telephone reservation, and process delivery-status callbacks without duplicate effects. The approved product policy also covers manual reservations, but wiring their SMS trigger follows the telephone journey and requires separately reviewed scope. Use the approved findings from [Vonage contract research](vonage-01-contract-verification.spec.md) to define the exact provider contracts and state transitions. A notification failure never cancels a confirmed reservation.
+Build the journey in bounded slices: persist notification state, request an eligible SMS after a confirmed telephone reservation, and process delivery-status callbacks without duplicate effects. The approved product policy also covers manual reservations, but wiring their SMS trigger follows the telephone journey and requires separately reviewed scope. The #33 request and #34 callback contracts are recorded below. A notification failure never cancels a confirmed reservation.
 
 ## Delivery map
 
@@ -22,7 +22,7 @@ Build the journey in bounded slices: persist notification state, request an elig
 | --- | --- | --- |
 | [#56](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/56) | Provide the shared signature verifier for incoming Vonage Messages status callbacks. | Done in [PR #59](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/pull/59); see [ADR-008](../docs/adr/008-verify-signed-vonage-webhooks.md). |
 | [#30](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/30) | Persist notification state, both no-request reasons, and correlation data. | Done in [PR #53](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/pull/53), following the [state and schema review](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/pull/53#issuecomment-7035156930). |
-| [#33](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/33) | Request one confirmation SMS after an eligible telephone reservation is confirmed and record the provider outcome. Eligibility and no-request handling need issue review before implementation; manual triggering remains later work. | #30 and #34 are complete. Propose the exact Messages request, authentication, and response classification for mentor approval before implementing the send adapter. Use the notification UUID as `client_ref`. The telephone trigger depends on #37; verify the combined send-to-status journey in #38. |
+| [#33](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/33) | Request one confirmation SMS after an eligible telephone reservation is confirmed and record the provider outcome. Eligibility and no-request handling follow #30; manual triggering remains later work. | The mentor approved the Messages v1 request, JWT authentication, and outcome rules. Use the notification UUID as `client_ref`. The telephone trigger depends on #37; verify the combined send-to-status journey in #38. |
 | [#34](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/34) | Accept verified Messages status events and update the matching notification idempotently. | Done in [PR #58](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/pull/58), with the approved [status callback contract](#approved-status-callback-contract-34) and the shared verifier from #56. Verify the combined send-to-status journey in #38. |
 
 Each issue links back to this spec. The later slices do not expand #30.
@@ -60,7 +60,9 @@ The scope and acceptance criteria in this section describe the published #30 per
 - Trigger only after a telephone reservation has been persisted as confirmed through #7 and the customer confirms that the contact number can receive SMS. Record the no-request reason when the number cannot receive SMS or its capability is unknown. Do not request a message after rejected, abandoned, or unconfirmed attempts.
 - Use the approved persistence operations from #30 to record a request attempt and its known outcome. Distinguish provider acceptance from recipient delivery.
 - Keep the reservation confirmed if the provider request fails, times out, or has an ambiguous outcome. Record `PENDING` before the request, then `ACCEPTED`, `REQUEST_FAILED` only when the request is known not to have been accepted, or `REQUEST_OUTCOME_UNKNOWN` when the outcome is ambiguous. Do not retry an ambiguous request.
-- Use the notification UUID as `client_ref`. Confirm request authentication and response mapping against the completed #26 research before implementation. Manual reservations follow the same approved product policy, but their SMS trigger is later work after the telephone journey and needs reviewed issue scope.
+- The mentor-approved #33 contract uses Messages v1 with application JWT. An explicit `429` is `REQUEST_FAILED / PROVIDER_REQUEST_REJECTED` and is not retried. A `202` without a usable `message_uuid` may be `REQUEST_OUTCOME_UNKNOWN`; do not retry it, and allow a later callback to resolve it through `client_ref`. Use `PROVIDER_UNAVAILABLE` only when the SDK shows that the request could not reach Vonage; if transmission may have begun, record `REQUEST_OUTCOME_UNKNOWN`.
+- Validate the recipient's E.164 format and the pinned SDK's 1000-character text limit before committing `PENDING`; invalid local request data must not leave a pending notification without a provider request.
+- Use the notification UUID as `client_ref`. Use this provisional SMS copy for #33 pending mentor approval: “Tu reserva está confirmada para el [fecha] a las [hora] para [n] personas. ¡Te esperamos!”. Keep it out of the transport adapter; automated tests use fictional content. Manual reservations follow the same approved product policy, but their SMS trigger is later work after the telephone journey and needs reviewed issue scope.
 - Commit `PENDING` in its own transaction before the Messages request, so an early status callback can find it. Make the request outside any database transaction. Then apply the outcome in a new transaction that loads the notification through the row-locking lookup by `id`. Never hold the lock while waiting for Vonage.
 - Record every outcome the entity ignores, in particular a known-not-accepted outcome after a callback. Log only the notification `id` and the failure reason, with no contact number, message content, or provider error body.
 - Validate with provider test doubles, including accepted, rejected, failed, and ambiguous request outcomes. No automated test may spend credits by default.
@@ -68,13 +70,13 @@ The scope and acceptance criteria in this section describe the published #30 per
 ### Delivery-status callbacks
 
 - Match the callback's `message_uuid` to `provider_message_id` first. If no row matches, use `client_ref` to look up the notification UUID. Unknown or ambiguous matches must leave all records unchanged.
-- Verify callback authentication and required response behaviour from the official contract before implementing an endpoint. Do not assume a signature format, payload, or retry schedule. The approved contract is recorded in [Approved status callback contract (#34)](#approved-status-callback-contract-34).
+- Use the shared verifier from #56 and follow the approved authentication, payload, and retry rules in [Approved status callback contract (#34)](#approved-status-callback-contract-34).
 - Apply the approved state transitions idempotently: a repeated callback is a no-op, a callback never regresses a final state, and a callback may resolve `PENDING` or `REQUEST_OUTCOME_UNKNOWN` to the corresponding provider state.
 - Load the notification through the row-locking lookups, by `message_uuid` and then by `client_ref`, in the transaction that applies the status. Log ignored callbacks without sensitive data.
 - Retain only safe status and failure information; do not store raw webhook bodies or sensitive provider errors.
 - Validate authenticated/invalid, duplicate, out-of-order, unknown-correlation, and failure cases with test doubles and PostgreSQL-backed tests where state transitions or constraints are involved.
 
-These later slices are planning boundaries, not approved provider contracts or permission to implement. The linked issues record approved decisions, remaining contract details and integration requirements.
+The linked issues define each later slice's implementation scope; approving a provider contract does not expand #30.
 
 ### Approved status callback contract (#34)
 
@@ -118,7 +120,7 @@ Additional rules:
 
 - Business rules: [RN-06](../docs/business-rules.md#rn-06-confirmation-messages) and [RN-08](../docs/business-rules.md#rn-08-contact-phone-and-sms-eligibility).
 - Related ADRs: [ADR-004](../docs/adr/004-adopt-flyway-migration-coordination-policy.md), [ADR-008](../docs/adr/008-verify-signed-vonage-webhooks.md).
-- Confirm the remaining send contract details in #33 using the approved correlation rule above. The #34 callback contract is approved; see [Approved status callback contract (#34)](#approved-status-callback-contract-34). Manual SMS triggering requires separately reviewed scope.
+- The #33 Messages request and outcome mapping and the #34 callback contract are approved; see [Approved status callback contract (#34)](#approved-status-callback-contract-34). Manual SMS triggering requires separately reviewed scope.
 
 ## Technical design
 
@@ -186,7 +188,7 @@ Rules for provider status updates (applied by [#34](https://github.com/femCoders
 - A repeated status equal to the current one is a no-op.
 - A status received for a notification already in a final state is ignored rather than rejected, because the reviewed documentation does not guarantee callback ordering or exactly-once delivery.
 - A request-side transition that is invalid for the current state (for example, marking a no-request notification as accepted) is a programming error and fails explicitly.
-- `failure_reason` values: `PROVIDER_REQUEST_REJECTED` (Vonage refused the request), `PROVIDER_UNAVAILABLE` (no connection was established, so the request never left the application), and `PROVIDER_OUTCOME_UNKNOWN` (timeout, interrupted response, or server error; the SMS may or may not have been sent and is not retried as if idempotent). The exact mapping from HTTP outcomes is defined by [#33](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/33) against the verified contract.
+- `failure_reason` values: `PROVIDER_REQUEST_REJECTED` (Vonage refused the request), `PROVIDER_UNAVAILABLE` (the SDK proves the request could not reach Vonage), and `PROVIDER_OUTCOME_UNKNOWN` (transmission may have begun, so acceptance is unknown; do not retry). The HTTP and transport mapping is recorded under [SMS request after confirmation](#sms-request-after-confirmation).
 - These rules are enforced by the notification entity and covered by unit tests in [#30](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/30); [#33](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/33) and [#34](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/34) call them rather than redefining them.
 
 Reconciling a request outcome that arrives after a callback:
@@ -206,6 +208,7 @@ Reconciling a request outcome that arrives after a callback:
 
 #### Concurrency
 
+- Preparing a notification locks the confirmed reservation row while checking for and creating its unique notification. Concurrent attempts serialize; only the attempt that creates `PENDING` can proceed to a provider request.
 - The request outcome ([#33](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/33)) and a status callback ([#34](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/34)) can be processed at the same time for the same notification. Without coordination, the last write wins and could regress a provider status to `ACCEPTED`.
 - The repository provides row-locking lookups (`SELECT ... FOR UPDATE`) by notification `id` and by `provider_message_id`. Like the reservation capacity lock, they require an active transaction.
 - #33 and #34 load the notification through these lookups in the transaction that applies the outcome. The updates are then applied one after the other, and the entity rules make the result independent of their order.
@@ -213,7 +216,7 @@ Reconciling a request outcome that arrives after a callback:
 
 ### Vonage integration
 
-The [research spec](vonage-01-contract-verification.spec.md) supplies documented message identifiers, lifecycle states, and callback behaviour. Issue #30 makes no external request. Later slices implement the request and callback adapters after their contracts are verified and approved.
+The [research spec](vonage-01-contract-verification.spec.md) supplies documented message identifiers, lifecycle states, and callback behaviour. Issue #30 makes no external request. The #33 send adapter and #34 callback follow their approved contracts; production SMS wording remains pending review.
 
 ## Security and data handling
 
