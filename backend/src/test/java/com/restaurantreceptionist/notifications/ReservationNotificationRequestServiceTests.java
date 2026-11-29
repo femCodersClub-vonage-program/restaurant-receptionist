@@ -79,6 +79,34 @@ class ReservationNotificationRequestServiceTests {
 	}
 
 	@Test
+	void recordsCannotReceiveReasonWhenMessagesAreDisabled() {
+		service = new ReservationNotificationRequestService(
+			preparationService, Optional.empty(), outcomeService);
+		when(preparationService.prepare(
+			RESERVATION_ID, SmsEligibility.CANNOT_RECEIVE_SMS, null)).thenReturn(Optional.empty());
+
+		service.request(RESERVATION_ID, SmsEligibility.CANNOT_RECEIVE_SMS, null);
+
+		org.mockito.Mockito.verify(preparationService)
+			.prepare(RESERVATION_ID, SmsEligibility.CANNOT_RECEIVE_SMS, null);
+		verifyNoInteractions(messageSender, outcomeService);
+	}
+
+	@Test
+	void recordsUnknownReasonWhenMessagesAreDisabled() {
+		service = new ReservationNotificationRequestService(
+			preparationService, Optional.empty(), outcomeService);
+		when(preparationService.prepare(RESERVATION_ID, SmsEligibility.UNKNOWN, null))
+			.thenReturn(Optional.empty());
+
+		service.request(RESERVATION_ID, SmsEligibility.UNKNOWN, null);
+
+		org.mockito.Mockito.verify(preparationService)
+			.prepare(RESERVATION_ID, SmsEligibility.UNKNOWN, null);
+		verifyNoInteractions(messageSender, outcomeService);
+	}
+
+	@Test
 	void recordsOutcomeAsUnknownWhenUnexpectedSenderFailureIsThrown() {
 		var request = new NotificationMessageRequest(NOTIFICATION_ID, "+34600000000", "Fictional confirmation");
 		when(preparationService.prepare(RESERVATION_ID, SmsEligibility.CAN_RECEIVE_SMS, "Fictional confirmation"))

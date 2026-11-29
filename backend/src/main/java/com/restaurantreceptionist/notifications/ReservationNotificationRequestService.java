@@ -33,6 +33,9 @@ public class ReservationNotificationRequestService {
 		Objects.requireNonNull(reservationId, "reservationId must not be null");
 		Objects.requireNonNull(eligibility, "eligibility must not be null");
 		if (messageSender.isEmpty()) {
+			if (eligibility != SmsEligibility.CAN_RECEIVE_SMS) {
+				preparationService.prepare(reservationId, eligibility, null);
+			}
 			return;
 		}
 

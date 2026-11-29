@@ -12,6 +12,7 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -40,6 +41,8 @@ import com.restaurantreceptionist.notifications.NotificationFailureReason;
 import com.restaurantreceptionist.notifications.NotificationMessageRequest;
 import com.restaurantreceptionist.notifications.NotificationMessageResult;
 import com.restaurantreceptionist.notifications.NotificationMessageSender;
+import com.restaurantreceptionist.notifications.NotificationRequestOutcomeService;
+import com.restaurantreceptionist.notifications.NotificationRequestPreparationService;
 import com.restaurantreceptionist.notifications.NotificationStatus;
 import com.restaurantreceptionist.notifications.NotificationStatusCallbackService;
 import com.restaurantreceptionist.notifications.ReservationNotification;
@@ -63,6 +66,12 @@ class NotificationMessageRequestIntegrationTests {
 
 	@Autowired
 	private ReservationNotificationRequestService requestService;
+
+	@Autowired
+	private NotificationRequestPreparationService preparationService;
+
+	@Autowired
+	private NotificationRequestOutcomeService outcomeService;
 
 	@Autowired
 	private NotificationStatusCallbackService callbackService;
@@ -262,6 +271,33 @@ class NotificationMessageRequestIntegrationTests {
 		ReservationNotification notification = notificationRepository.findByReservationId(reservationId).orElseThrow();
 		assertThat(notification.getStatus()).isEqualTo(NotificationStatus.NOT_REQUESTED_CANNOT_RECEIVE);
 		verifyNoInteractions(messageSender);
+	}
+
+	@Test
+	void recordsCannotReceiveReasonWhenMessagesAreDisabled() {
+		UUID reservationId = savedReservationId();
+
+		disabledRequestService().request(reservationId, SmsEligibility.CANNOT_RECEIVE_SMS, null);
+
+		ReservationNotification notification = notificationRepository.findByReservationId(reservationId).orElseThrow();
+		assertThat(notification.getStatus()).isEqualTo(NotificationStatus.NOT_REQUESTED_CANNOT_RECEIVE);
+		verifyNoInteractions(messageSender);
+	}
+
+	@Test
+	void recordsUnknownReasonWhenMessagesAreDisabled() {
+		UUID reservationId = savedReservationId();
+
+		disabledRequestService().request(reservationId, SmsEligibility.UNKNOWN, null);
+
+		ReservationNotification notification = notificationRepository.findByReservationId(reservationId).orElseThrow();
+		assertThat(notification.getStatus()).isEqualTo(NotificationStatus.NOT_REQUESTED_CAPABILITY_UNKNOWN);
+		verifyNoInteractions(messageSender);
+	}
+
+	private ReservationNotificationRequestService disabledRequestService() {
+		return new ReservationNotificationRequestService(
+			preparationService, Optional.empty(), outcomeService);
 	}
 
 	private UUID savedReservationId() {
