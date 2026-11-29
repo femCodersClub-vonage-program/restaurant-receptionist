@@ -1,8 +1,8 @@
 # Spec: Guided telephone reservation journey
 
 > Related issues: [#35](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/35), [#36](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/36), [#37](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/37)
-> Status: #35 entry, routes, greeting, and PostgreSQL session design approved; implementation in progress. #36 and #37 remain planned.
-> Last updated: 2026-11-28
+> Status: #35 implemented and merged ([PR #57](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/pull/57)). #36 ↔ #37 handoff contract agreed on #37 and recorded for mentor review; #36 and #37 implementation pending.
+> Last updated: 2026-11-29
 
 ---
 
@@ -20,8 +20,8 @@ Connect a guided Voice flow to the existing reservation services. Capture and va
 | --- | --- | --- |
 | [#56](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/56) | Provide the shared signature verifier for incoming Vonage Voice webhooks. | Integrated and tested by #35. |
 | [#35](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/35) | Handle an incoming call, maintain the minimal call session, and deduplicate repeated events. | Approved: separate Voice controller, `POST` answer/event routes, greeting-only `es-ES` NCCO, PostgreSQL session keyed by call-leg `uuid` with `V3`, 20-minute expiry, 30-day retention with batched cleanup, and the shared #56 verifier (integrated and tested). |
-| [#36](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/36) | Ask for the required fields, validate them, handle silence/invalid input, three attempts per field, and one-field correction. | Depends on #35. Agree the validated handoff to #37 with its owner. |
-| [#37](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/37) | Read back details, require affirmative confirmation, call #7 for atomic creation, and use #19 for the same-date alternative when needed. | Start after the #35 session model and the validated data and state from #36 are agreed and recorded. Close after integration with the merged #36 flow and verification that a confirmation creates at most one reservation. |
+| [#36](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/36) | Ask for the required fields, validate them, handle silence/invalid input, three attempts per field, and one-field correction. | #35 merged. Handoff with #37 agreed (see "Confirmed #36 ↔ #37 handoff decisions"). Owns `V4` (drafts table, `ENDED_WITHOUT_RESERVATION`, technical-failure counter), `CallerInput`, `captureField`, the `/input` route, and draft deletion on abandonment and expiry. |
+| [#37](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/37) | Read back details, require affirmative confirmation, call #7 for atomic creation, and use #19 for the same-date alternative when needed. | Handoff with #36 agreed and recorded here. Owns `V5` (`reservation_id`), `startConfirmation`/`startAlternative`/`handleConfirmation`/`handleAlternative`, `completeWithReservation`, and the shared failure messages and policy. Close after integration with the merged #36 flow and verification that a confirmation creates at most one reservation. |
 
 The delivery map distinguishes prerequisites for starting each slice from integration requirements for closing it.
 
@@ -76,6 +76,23 @@ The mentor confirmed the following for #35 on 2026-11-23:
 6. Inactivity expiry defaults to 20 minutes and is configurable. Terminal-session retention (30 days, configurable) and batched cleanup through a scheduled job are approved and implemented; late-callback handling is documented below.
 7. #35 returns a short `es-ES` greeting NCCO and omits `bargeIn`. #36 adds the first question and the working `/input` callback, with `speech.language` set to `es-ES`.
 8. A hang-up before reservation persistence ends the call without a reservation; a hang-up after a confirmed reservation is persisted preserves it. `disconnected_by` is diagnostic only. #37 connects call state to the reservation outcome.
+
+### Confirmed #36 ↔ #37 handoff decisions
+
+The mentor and the #36 and #37 owners agreed the following on [#37](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/37) between 2026-11-26 and 2026-11-28:
+
+1. **Capacity during capture.** #36 checks capacity right after `PARTY_SIZE`. When the requested service cannot fit the party, #36 hands control to #37 without consuming an attempt ([decision](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/37#issuecomment-7197023090)).
+2. **Two entry points into #37, one way back.** #37 is entered on a capacity shortage (partial data) or at `FINAL_CONFIRMATION` with every field valid. #37 returns control through `captureField(session, purpose)`, where `capture_purpose` is `INITIAL`, `ALTERNATIVE_TIME`, `ALTERNATIVE_DATE`, or `CORRECTION`. #36 adds the `SMS_CAPABILITY` step ([proposal](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/37#issuecomment-7204874551), [agreement](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/37#issuecomment-7218517754)).
+3. **Final confirmation attempts.** One prompt plus two retries; only an explicit affirmative answer leads to creation ([decision](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/37#issuecomment-7197023090)).
+4. **Correction rounds.** A round counts once the requested correction applies a valid new value, with at most two rounds. If the corrected data then lacks capacity, the RN-02 alternatives follow without consuming another round ([decision](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/37#issuecomment-7206213333)).
+5. **Draft data.** Captured fields (including name and phone number) and the capture counters live in `voice_reservation_drafts`, one row per session. The row is deleted on every terminal transition and on expiry, and its session FK uses `ON DELETE CASCADE` as a safety net ([lifecycle](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/37#issuecomment-7221789470), [approval](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/37#issuecomment-7225601759)).
+6. **Idempotency key.** `reservation_id` is a nullable `UNIQUE` FK to `reservations` on `voice_call_sessions`, not on the draft, so the guard against a second creation survives draft deletion ([agreement](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/37#issuecomment-7226045031)).
+7. **Atomic confirmation.** `ReservationCreationService.create(...)`, setting `reservation_id`, setting `state = COMPLETED`, deleting the draft, and publishing `TelephoneReservationConfirmed` run in one transaction. The notification listener runs only after commit ([decision](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/37#issuecomment-7197023090), [agreement](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/37#issuecomment-7226045031)).
+8. **Ending without a reservation.** An explicit refusal or exhausted attempts, corrections, or alternatives end in the distinct terminal state `ENDED_WITHOUT_RESERVATION`. `COMPLETED` means a reservation was persisted. #36 adds the value together with its migration, and #37 reuses it ([decision](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/37#issuecomment-7225601759), [ownership](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/37#issuecomment-7226259213)).
+9. **Single terminal path.** `VoiceCallSessionService` owns every terminal transition: `completeWithReservation(session, reservationId)` (#37) and `endWithoutReservation(session)` (#36 and #37). The existing abandonment and expiry handlers also delete the draft ([proposal](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/37#issuecomment-7229908243), [agreement](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/37#issuecomment-7243294705)).
+10. **Parsed caller input.** #36 defines the sealed `CallerInput` type with `Speech(text)`, `NoInput()`, and `ProviderError()`. `ProviderError` maps a documented `speech.error` and does not consume an RN-05 attempt ([proposal](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/37#issuecomment-7229908243), [agreement](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/37#issuecomment-7243294705)).
+11. **Technical failures.** After a backend or provider failure the current step is repeated once, and a second consecutive failure ends the call. The shared `consecutive_technical_failures` draft counter resets when the step progresses and is separate from caller attempts. #37 owns the shared failure messages (`VoiceFailureMessage`) and policy (`TechnicalFailureAction`), and #36 reuses them. The "no reservation was made" message is used only when the application knows nothing was persisted ([decision](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/pull/60#issuecomment-7238871953), [counter](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/37#issuecomment-7242742433)).
+12. **Migration order.** #36 owns `V4` (drafts table, the widened `state` column with `ENDED_WITHOUT_RESERVATION`, and the counter). #37 owns `V5` (`reservation_id`). #36 is expected to merge first; otherwise the later merge renumbers per [ADR 004](../docs/adr/004-adopt-flyway-migration-coordination-policy.md) ([order](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/37#issuecomment-7229908243), [agreement](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/37#issuecomment-7243294705)).
 
 ## Technical design
 
@@ -151,7 +168,7 @@ The `detail` field is documented per status: `unanswered` carries `unavailable` 
 | Delayed answer | terminal | Do not open an active session or change the terminal row; acknowledge without reopening. |
 | Duplicate or out-of-order event | any | No regression; acknowledge. |
 | No update for 20 minutes | `ACTIVE` | Set `EXPIRED` and `terminal_at`. |
-| Event on terminal state | `ABANDONED` / `COMPLETED` / `EXPIRED` | No change; acknowledge. |
+| Event on terminal state | `ABANDONED` / `COMPLETED` / `EXPIRED` / `ENDED_WITHOUT_RESERVATION` | No change; acknowledge. |
 
 - Rely on the unique `uuid` constraint and catch `DataIntegrityViolationException` (or use `INSERT ... ON CONFLICT`) so a concurrent answer re-reads the winning row.
 - Use `@Version` for updates. On an optimistic-lock conflict, the failed transaction rolls back first and the handler then re-reads in a fresh transaction and re-evaluates; apply only a non-regressing transition.
@@ -178,7 +195,36 @@ An event with an unknown or absent `uuid` is acknowledged rather than rejected, 
 - #35 records call-session state only; it does not write a reservation and does not call `ReservationCreationService`.
 - A hang-up before persistence terminates the session without a reservation. A later hang-up after #37 has persisted a confirmed reservation preserves it; terminal states never regress.
 - `disconnected_by` is diagnostic: `user` and `platform` do not encode whether a reservation was persisted.
-- #37 connects the recorded call state to the actual reservation outcome and sets `COMPLETED` when a reservation is persisted.
+- #37 connects the recorded call state to the actual reservation outcome. Every terminal path deletes the draft row (see the confirmed handoff decisions):
+
+| Outcome | Owner | Transition | `state` | `reservation_id` |
+| --- | --- | --- | --- | --- |
+| Explicit confirmation persisted by #7 | #37 | `completeWithReservation(session, reservationId)`, in the same transaction as `ReservationCreationService.create(...)` | `COMPLETED` | Set |
+| Explicit refusal, or exhausted attempts, corrections, or alternatives | #36 or #37 | `endWithoutReservation(session)` | `ENDED_WITHOUT_RESERVATION` | Null |
+| `completed`, `rejected`, or `failed` before persistence | #35 event handler (draft deletion added by #36) | Existing terminal handling | `ABANDONED` | Null |
+| No update within the inactivity timeout | #35 scheduler (draft deletion added by #36) | `expireStaleSessions()` | `EXPIRED` | Null |
+
+- Terminal states never regress. A hang-up after `COMPLETED` or `ENDED_WITHOUT_RESERVATION` changes nothing.
+- Hang-up and confirmation can race. If the terminal event commits first, the confirmation transaction fails on `@Version` and rolls back, so no reservation is created and no event is published. If the confirmation commits first, the later event does not downgrade `COMPLETED`.
+- A repeated confirmation on a session that already has a `reservation_id` does not call #7 again and does not publish a second `TelephoneReservationConfirmed`.
+- The caller hears a confirmed result only after the transaction commits. When a confirmation attempt fails and the session cannot show whether a reservation was persisted, #37 uses the neutral failure message rather than claiming success or "no reservation".
+
+#### #36 ↔ #37 handoff contract
+
+`/api/webhooks/vonage/voice/input` belongs to #36 and dispatches by `current_step`: capture steps go to #36, and `FINAL_CONFIRMATION` and any later #37 steps go to #37. `current_step` has no `CHECK` constraint, so #37 can add its own `CurrentStep` values without a migration.
+
+| Direction | Method | Called when |
+| --- | --- | --- |
+| #36 → #37 | `startConfirmation(session)` | Every field is valid; #37 reads back the summary and asks for final confirmation. |
+| #36 → #37 | `startAlternative(session)` | Capacity is insufficient after `PARTY_SIZE` or after a correction; #37 offers the other service or asks for another date (RN-02). |
+| `/input` → #37 | `handleConfirmation(session, input)` | The caller answers the summary. |
+| `/input` → #37 | `handleAlternative(session, input)` | The caller answers the alternative offer. |
+| #37 → #36 | `captureField(session, capturePurpose)` | #37 needs a new arrival time (`ALTERNATIVE_TIME`), a new date (`ALTERNATIVE_DATE`), or a one-field change (`CORRECTION`). |
+
+- Each method returns the next NCCO for the call.
+- `input` is the shared sealed `CallerInput` defined by #36: `Speech(text)`, `NoInput()`, or `ProviderError()`. `NoInput` and unrecognised speech consume an attempt; `ProviderError` and backend failures follow the technical-failure policy instead (RN-05).
+- After `captureField`, #36 captures the target field within its attempt limit, revalidates, and continues with the first missing field. When every field is valid it calls `startConfirmation`; on a new capacity shortage it calls `startAlternative`.
+- `capture_purpose` is `INITIAL` during the first pass. `ALTERNATIVE_TIME` targets `ARRIVAL_TIME` within the other service's window, `ALTERNATIVE_DATE` targets `RESERVATION_DATE`, and a `CORRECTION` that changes `PHONE_NUMBER` also asks for `SMS_CAPABILITY` again (RN-08).
 
 #### Expiry, retention, and cleanup
 
@@ -191,6 +237,7 @@ An event with an unknown or absent `uuid` is acknowledged rather than rejected, 
 ### Data and migrations
 
 - Add `V3__create_voice_call_sessions.sql`. Do not modify `V1__create_reservations.sql`; `V2` belongs to #53.
+- `V3` is merged and immutable ([ADR 004](../docs/adr/004-adopt-flyway-migration-coordination-policy.md)). #36 adds `V4` (drafts table and the widened `state` column) and #37 adds `V5` (`reservation_id`); the later merge renumbers if the order changes.
 - Minimal `voice_call_sessions` table:
 
 | Column | Type | Rule |
@@ -198,7 +245,8 @@ An event with an unknown or absent `uuid` is acknowledged rather than rejected, 
 | `id` | `UUID` | Primary key, `DEFAULT gen_random_uuid()`. |
 | `uuid` | `TEXT` | `NOT NULL`, unique call-leg identifier. |
 | `conversation_uuid` | `TEXT` | Nullable; stored for correlation when present. |
-| `state` | `VARCHAR(20)` | `ACTIVE`, `ABANDONED`, `COMPLETED`, or `EXPIRED`. |
+| `state` | `VARCHAR(20)` in `V3`; widened by `V4` | `ACTIVE`, `ABANDONED`, `COMPLETED`, or `EXPIRED`. `V4` (#36) adds `ENDED_WITHOUT_RESERVATION` (25 characters) to the column length, the `CHECK` constraint, and the entity mapping. |
+| `reservation_id` | `UUID` | Added by `V5` (#37). Nullable, `UNIQUE`, FK to `reservations(id)`. Set only by `completeWithReservation` together with `COMPLETED`; it is the idempotency guard for repeated confirmations. |
 | `current_step` | `VARCHAR(64)` | Nullable; preserved across repeated answers. |
 | `created_at` | `TIMESTAMPTZ` | `NOT NULL`, default `CURRENT_TIMESTAMP`. |
 | `updated_at` | `TIMESTAMPTZ` | `NOT NULL`, default `CURRENT_TIMESTAMP`. |
@@ -208,7 +256,19 @@ An event with an unknown or absent `uuid` is acknowledged rather than rejected, 
 | `version` | `BIGINT` | `NOT NULL DEFAULT 0` for optimistic locking. |
 
 - Add a checked `state` constraint, a unique constraint/index on `uuid`, an index on `conversation_uuid`, and an index on `terminal_at` for cleanup.
-- Store only safe session metadata. Do not store raw webhook payloads, names, phone numbers, or tokens.
+- `voice_call_sessions` stores only safe session metadata: no raw webhook payloads, names, phone numbers, or tokens. It follows the 30-day retention.
+- `voice_reservation_drafts` (`V4`, #36) holds the in-flight reservation data, one row per active session. It is short-lived: the row is deleted on every terminal transition and on expiry, so it is not subject to the 30-day retention.
+
+| Column | Owner | Rule |
+| --- | --- | --- |
+| Session FK | #36 | `NOT NULL`, `UNIQUE` (one draft per session), `ON DELETE CASCADE` as a safety net. |
+| `first_name`, `last_name`, `phone_number`, `sms_capability` | #36 | Nullable until captured; personal data, never logged. |
+| `reservation_date`, `arrival_time`, `party_size` | #36 | Nullable until captured. |
+| `capture_purpose` | Shared | `INITIAL`, `ALTERNATIVE_TIME`, `ALTERNATIVE_DATE`, or `CORRECTION`; the handoff signal. |
+| `step_attempts` | Shared | Caller attempts for the current step (RN-05); reset on every step change. |
+| `consecutive_technical_failures` | Shared | `INT NOT NULL DEFAULT 0`; incremented on a backend or provider failure, reset when the step progresses. Separate from `step_attempts`. |
+| `correction_rounds_used` | #36 | At most two (RN-04). |
+| `alternative_dates_used`, `same_date_offer_date` | #37 | At most two alternative dates; the date on which the other service was already offered (RN-02). Created by `V4` with the rest of the table. |
 
 ### Vonage integration
 
@@ -225,7 +285,7 @@ No dashboard change is included in this feature.
 
 ## Security and data handling
 
-Every publicly exposed Voice endpoint requires the signed JWT enforced by the shared #56 verifier: missing signatures return `503` and invalid signatures return `401`, without state changes. Keep the API key, signature secret, application ID, and private keys in local configuration only. Use fictional caller data in tests and documentation. Do not log tokens, full webhook payloads, names, or phone numbers. Store only safe session metadata.
+Every publicly exposed Voice endpoint requires the signed JWT enforced by the shared #56 verifier: missing signatures return `503` and invalid signatures return `401`, without state changes. Keep the API key, signature secret, application ID, and private keys in local configuration only. Use fictional caller data in tests and documentation. Do not log tokens, full webhook payloads, names, or phone numbers. `voice_call_sessions` stores only safe session metadata. Names and phone numbers exist only in `voice_reservation_drafts` while the call is active; they are never logged and the row is deleted on every terminal transition and on expiry. After confirmation, the durable copy lives in `reservations`, and `TelephoneReservationConfirmed` carries only the reservation ID and SMS capability, not the name or phone number.
 
 ## Testing and validation
 
@@ -243,7 +303,15 @@ Every publicly exposed Voice endpoint requires the signed JWT enforced by the sh
 - [x] Verify the 20-minute inactivity expiry with the injected `Clock`, and that the scheduled job deletes terminal sessions older than the retention period in bounded batches while keeping recent ones.
 - [x] Verify a database failure returns `5xx` so Vonage can retry.
 - [x] Use PostgreSQL-backed Testcontainers tests for persisted state, constraints, and concurrency.
-- [ ] Verify the final handoff to #7 (create confirmed reservation service), which belongs to #37 and has not been implemented yet.
+- [ ] #37: Verify an explicit confirmation calls #7 once and, in one transaction, sets `reservation_id` and `COMPLETED`, deletes the draft, and publishes one `TelephoneReservationConfirmed`; the listener runs only after commit.
+- [ ] #37: Verify that when any step of the confirmation transaction fails, nothing is persisted, no event is published, and the caller hears no confirmation.
+- [ ] #37: Verify a repeated confirmation on a session with a `reservation_id` creates no second reservation and publishes no second event.
+- [ ] #37: Verify, against PostgreSQL, both orders of the hang-up and confirmation race: a terminal event committed first leaves no reservation; a confirmation committed first stays `COMPLETED`.
+- [ ] #37: Verify a later hang-up and repeated callbacks do not change `COMPLETED` or `ENDED_WITHOUT_RESERVATION`.
+- [ ] #37: Verify refusal and exhausted confirmation attempts or alternatives end in `ENDED_WITHOUT_RESERVATION` with no `reservation_id` and no draft row.
+- [ ] #37: Verify the same-date service offer does not consume an alternative date, at most two alternative dates are accepted, and a capacity shortage after a correction does not consume another correction round.
+- [ ] #36/#37: Verify a backend failure or `ProviderError` consumes no caller attempt, repeats the step once, and ends the call on the second consecutive failure; the counter resets when the step progresses. The "no reservation was made" message is used only when nothing was persisted.
+- [ ] #36: Verify abandonment and expiry delete the draft row, and that deleting a session cascades to its draft.
 - [x] Verify the signature scenarios against the shared #56 verifier (integrated; no double required).
 
 ### Manual verification
@@ -257,4 +325,6 @@ Every publicly exposed Voice endpoint requires the signed JWT enforced by the sh
 - [x] #56 provides the shared signature verifier; integrated and tested.
 - [x] #53 owns migration `V2`; `V3` does not collide with `develop`.
 - [ ] #37 connects the call session to the persisted reservation outcome and sets `COMPLETED`.
+- [x] #36 and #37 agreed the handoff contract on [#37](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/37).
+- [ ] #36 merges `V4` before #37 merges `V5`, because `V5` and the #37 flow reuse `ENDED_WITHOUT_RESERVATION` and the drafts table. If the order changes, the later merge renumbers per ADR 004.
 - Open questions outside #35: the stable idempotency key (`jti` is not retry-stable) and the exact retry/duplicate-delivery schedule.
