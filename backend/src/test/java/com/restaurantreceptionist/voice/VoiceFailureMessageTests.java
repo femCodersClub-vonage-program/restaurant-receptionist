@@ -29,6 +29,14 @@ class VoiceFailureMessageTests {
 		assertThat(text).doesNotContain("confirmad", "queda reservad", "sms", "mensaje");
 	}
 
+	@ParameterizedTest
+	@EnumSource(VoiceFailureMessage.class)
+	void everyMessageBecomesASpanishTalkAction(VoiceFailureMessage message) {
+		Ncco expected = new Ncco("talk", message.text(), "es-ES");
+
+		assertThat(message.toNcco()).isEqualTo(expected);
+	}
+
 	@Test
 	void retryConfirmationStatesThatTheReservationIsNotCompletedYet() {
 		assertThat(VoiceFailureMessage.RETRY_CONFIRMATION.text()).contains("no se ha completado");
