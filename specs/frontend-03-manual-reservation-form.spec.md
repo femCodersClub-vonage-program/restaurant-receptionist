@@ -2,7 +2,7 @@
 
 > Issue: [#29](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/29)
 > Status: ready
-> Last updated: 2026-11-28
+> Last updated: 2026-11-29
 
 ---
 
@@ -40,7 +40,8 @@ Add an accessible form to the staff dashboard that submits the approved manual-c
 
 - Business rules: [RN-01](../docs/business-rules.md#rn-01-capacity-by-service), [RN-03](../docs/business-rules.md#rn-03-reservation-arrival-windows), [RN-07](../docs/business-rules.md#rn-07-staff-dashboard-and-manual-reservations).
 - Related ADRs: [ADR-002](../docs/adr/002-establish-initial-repository-layout.md).
-- Open questions for mentor review: the displayed date and time formats of the native controls depend on browser locale, and the form action is placed beside the dashboard refresh rather than in the header. These presentation choices are not product decisions. RN-08 approves Spanish contact numbers and a shared SMS eligibility policy; adding the simple manual eligibility control and wiring its notification trigger requires reviewed follow-up scope after the telephone journey is validated.
+- Mentor-approved presentation decisions: native date and time controls may follow the browser locale, provided API values use `YYYY-MM-DD` and 24-hour `HH:mm`. The "New reservation" action may remain beside the date and Refresh controls.
+- RN-08 approves Spanish contact numbers and a shared SMS eligibility policy; adding the simple manual eligibility control and wiring its notification trigger requires reviewed follow-up scope after the telephone journey is validated.
 
 ## Technical design
 
@@ -82,7 +83,7 @@ Local lint and build passed. Next.js reports a known security vulnerability and 
 ### Manual verification
 
 - [x] Verify keyboard and narrow-viewport entry, pending/duplicate-submit behaviour, success, validation, insufficient capacity, and network failure with fictional data.
-- [x] Verify that dashboard capacity changes only after the backend confirms persistence.
+- [ ] Verify a real `201` from the local backend and confirm the new reservation and updated capacity through the dashboard GET.
 
 The author verified form interaction at 320 px and the pending state with keyboard and a screen reader. The open form and its controls were also checked for horizontal overflow at 320 px.
 

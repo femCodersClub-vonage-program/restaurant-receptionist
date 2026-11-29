@@ -55,6 +55,7 @@ export default function DashboardView() {
   const [formBusy, setFormBusy] = useState(false);
   const toggleButtonRef = useRef<HTMLButtonElement>(null);
   const latestRequestRef = useRef(0);
+  const selectedDateRef = useRef(date);
 
   const status: DashboardStatus =
     data === null && errorMessage === null
@@ -93,6 +94,7 @@ export default function DashboardView() {
       return;
     }
     latestRequestRef.current += 1;
+    selectedDateRef.current = nextDate;
     setDate(nextDate);
     setData(null);
     setErrorMessage(null);
@@ -105,10 +107,15 @@ export default function DashboardView() {
   }
 
   function handleReservationCreated(reservationDate: string) {
-    setDate(reservationDate);
     setData(null);
     setErrorMessage(null);
-    loadForDate(reservationDate);
+    if (reservationDate === selectedDateRef.current) {
+      loadForDate(reservationDate);
+    } else {
+      latestRequestRef.current += 1;
+      selectedDateRef.current = reservationDate;
+      setDate(reservationDate);
+    }
   }
 
   function handleCloseForm() {
