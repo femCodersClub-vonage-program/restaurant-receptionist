@@ -1,6 +1,7 @@
 package com.restaurantreceptionist.notifications;
 
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.slf4j.Logger;
@@ -15,15 +16,15 @@ public class ReservationNotificationRequestService {
 	private static final Logger log = LoggerFactory.getLogger(ReservationNotificationRequestService.class);
 
 	private final NotificationRequestPreparationService preparationService;
-	private final NotificationMessageSender messageSender;
+	private final Optional<NotificationMessageSender> messageSender;
 	private final NotificationRequestOutcomeService outcomeService;
 
 	public ReservationNotificationRequestService(
 		NotificationRequestPreparationService preparationService,
-		NotificationMessageSender messageSender,
+		Optional<NotificationMessageSender> messageSender,
 		NotificationRequestOutcomeService outcomeService) {
 		this.preparationService = preparationService;
-		this.messageSender = messageSender;
+		this.messageSender = Objects.requireNonNull(messageSender, "messageSender must not be null");
 		this.outcomeService = outcomeService;
 	}
 
@@ -31,11 +32,15 @@ public class ReservationNotificationRequestService {
 	public void request(UUID reservationId, SmsEligibility eligibility, String text) {
 		Objects.requireNonNull(reservationId, "reservationId must not be null");
 		Objects.requireNonNull(eligibility, "eligibility must not be null");
+		if (messageSender.isEmpty()) {
+			return;
+		}
 
 		preparationService.prepare(reservationId, eligibility, text).ifPresent(request -> {
 			NotificationMessageResult result;
 			try {
-				result = Objects.requireNonNull(messageSender.send(request), "messageSender result must not be null");
+				result = Objects.requireNonNull(
+					messageSender.orElseThrow().send(request), "messageSender result must not be null");
 			} catch (RuntimeException exception) {
 				log.error(
 					"Unexpected notification sender failure for notification {} ({}); recording unknown outcome",

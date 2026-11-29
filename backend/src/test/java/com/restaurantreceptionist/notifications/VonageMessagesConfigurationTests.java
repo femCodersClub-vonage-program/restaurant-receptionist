@@ -2,8 +2,6 @@ package com.restaurantreceptionist.notifications;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.util.UUID;
-
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -18,17 +16,9 @@ class VonageMessagesConfigurationTests {
 		.withUserConfiguration(VonageMessagesConfiguration.class);
 
 	@Test
-	void keepsApplicationAvailableButDoesNotSendWhenMessagesAreDisabled() {
+	void doesNotProvideAMessageSenderWhenMessagesAreDisabled() {
 		contextRunner.withPropertyValues("vonage.messages.enabled=false").run(context -> {
-			assertThat(context).hasSingleBean(NotificationMessageSender.class);
-			var result = context.getBean(NotificationMessageSender.class).send(
-				new NotificationMessageRequest(
-					UUID.fromString("00000000-0000-0000-0000-000000000033"),
-					"+34600000000",
-					"Fictional confirmation"));
-
-			assertThat(result).isEqualTo(new NotificationMessageResult.RequestFailed(
-				NotificationFailureReason.PROVIDER_UNAVAILABLE));
+			assertThat(context).doesNotHaveBean(NotificationMessageSender.class);
 		});
 	}
 

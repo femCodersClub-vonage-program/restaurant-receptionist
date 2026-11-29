@@ -2,6 +2,7 @@ package com.restaurantreceptionist.notifications;
 
 import java.nio.file.Path;
 
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
@@ -12,12 +13,8 @@ import com.vonage.client.VonageClient;
 class VonageMessagesConfiguration {
 
 	@Bean
+	@ConditionalOnProperty(prefix = "vonage.messages", name = "enabled", havingValue = "true")
 	NotificationMessageSender notificationMessageSender(Environment environment) {
-		if (!environment.getProperty("vonage.messages.enabled", Boolean.class, false)) {
-			return request -> new NotificationMessageResult.RequestFailed(
-				NotificationFailureReason.PROVIDER_UNAVAILABLE);
-		}
-
 		String applicationId = requiredSetting(
 			environment, "vonage.messages.application-id", "VONAGE_APPLICATION_ID");
 		String privateKeyPath = requiredSetting(

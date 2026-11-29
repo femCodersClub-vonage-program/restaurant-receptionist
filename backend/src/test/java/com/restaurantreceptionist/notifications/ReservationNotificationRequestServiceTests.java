@@ -37,7 +37,7 @@ class ReservationNotificationRequestServiceTests {
 	@BeforeEach
 	void setUp() {
 		service = new ReservationNotificationRequestService(
-			preparationService, messageSender, outcomeService);
+			preparationService, Optional.of(messageSender), outcomeService);
 	}
 
 	@Test
@@ -66,6 +66,16 @@ class ReservationNotificationRequestServiceTests {
 		service.request(RESERVATION_ID, SmsEligibility.UNKNOWN, null);
 
 		verifyNoInteractions(messageSender, outcomeService);
+	}
+
+	@Test
+	void doesNotPrepareANotificationWhenMessagesAreDisabled() {
+		service = new ReservationNotificationRequestService(
+			preparationService, Optional.empty(), outcomeService);
+
+		service.request(RESERVATION_ID, SmsEligibility.CAN_RECEIVE_SMS, "Fictional confirmation");
+
+		verifyNoInteractions(preparationService, messageSender, outcomeService);
 	}
 
 	@Test

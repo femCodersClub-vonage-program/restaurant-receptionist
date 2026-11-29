@@ -56,7 +56,7 @@ import org.springframework.context.annotation.Import;
 
 @ExtendWith(OutputCaptureExtension.class)
 @Import(TestcontainersConfiguration.class)
-@SpringBootTest
+@SpringBootTest(properties = "vonage.messages.enabled=true")
 class NotificationMessageRequestIntegrationTests {
 
 	private static final String MESSAGE_ID = "fictional-message-033";
