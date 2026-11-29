@@ -36,7 +36,10 @@ public class VonageMessagesSender implements NotificationMessageSender {
 			.build();
 
 		try {
-			MessageResponse response = messagesClient.sendMessage(request);
+			MessageResponse response;
+			synchronized (messagesClient) {
+				response = messagesClient.sendMessage(request);
+			}
 			return response == null || response.getMessageUuid() == null
 				? new NotificationMessageResult.OutcomeUnknown()
 				: new NotificationMessageResult.Accepted(response.getMessageUuid().toString());

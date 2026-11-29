@@ -11,6 +11,12 @@ import java.net.ConnectException;
 import java.net.SocketException;
 import java.net.SocketTimeoutException;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import com.vonage.client.VonageClientException;
 import com.vonage.client.messages.MessageResponseException;
@@ -147,6 +153,62 @@ class VonageMessagesSenderTests {
 		var result = sender.send(new NotificationMessageRequest(NOTIFICATION_ID, RECIPIENT, TEXT));
 
 		assertThat(result).isEqualTo(new NotificationMessageResult.OutcomeUnknown());
+	}
+
+	@Test
+	void serializesConcurrentCallsToTheSharedMessagesClient() throws Exception {
+		UUID secondNotificationId = UUID.fromString("00000000-0000-0000-0000-000000000044");
+		var secondRequest = new NotificationMessageRequest(secondNotificationId, RECIPIENT, TEXT);
+		var firstCallEntered = new CountDownLatch(1);
+		var releaseFirstCall = new CountDownLatch(1);
+		var secondCallEntered = new CountDownLatch(1);
+		var secondTaskStarted = new CountDownLatch(1);
+		var activeCalls = new AtomicInteger();
+		var maximumConcurrentCalls = new AtomicInteger();
+		var callCount = new AtomicInteger();
+		when(messagesClient.sendMessage(any(MessageRequest.class))).thenAnswer(invocation -> {
+			int active = activeCalls.incrementAndGet();
+			maximumConcurrentCalls.accumulateAndGet(active, Math::max);
+			try {
+				if (callCount.incrementAndGet() == 1) {
+					firstCallEntered.countDown();
+					if (!releaseFirstCall.await(5, TimeUnit.SECONDS)) {
+						throw new IllegalStateException("Timed out waiting to release the first SDK call");
+					}
+				} else {
+					secondCallEntered.countDown();
+				}
+				return response;
+			} finally {
+				activeCalls.decrementAndGet();
+			}
+		});
+		when(response.getMessageUuid()).thenReturn(MESSAGE_ID);
+		ExecutorService executor = Executors.newFixedThreadPool(2);
+
+		try {
+			Future<NotificationMessageResult> firstResult = executor.submit(
+				() -> sender.send(new NotificationMessageRequest(NOTIFICATION_ID, RECIPIENT, TEXT)));
+			assertThat(firstCallEntered.await(5, TimeUnit.SECONDS)).isTrue();
+
+			Future<NotificationMessageResult> secondResult = executor.submit(() -> {
+				secondTaskStarted.countDown();
+				return sender.send(secondRequest);
+			});
+			assertThat(secondTaskStarted.await(5, TimeUnit.SECONDS)).isTrue();
+			assertThat(secondCallEntered.await(100, TimeUnit.MILLISECONDS)).isFalse();
+
+			releaseFirstCall.countDown();
+			assertThat(secondCallEntered.await(5, TimeUnit.SECONDS)).isTrue();
+			assertThat(firstResult.get(5, TimeUnit.SECONDS))
+				.isEqualTo(new NotificationMessageResult.Accepted(MESSAGE_ID.toString()));
+			assertThat(secondResult.get(5, TimeUnit.SECONDS))
+				.isEqualTo(new NotificationMessageResult.Accepted(MESSAGE_ID.toString()));
+			assertThat(maximumConcurrentCalls).hasValue(1);
+		} finally {
+			releaseFirstCall.countDown();
+			executor.shutdownNow();
+		}
 	}
 
 	@Test
