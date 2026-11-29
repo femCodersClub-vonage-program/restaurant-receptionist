@@ -25,4 +25,8 @@ public enum VoiceFailureMessage {
 	public String text() {
 		return text;
 	}
+
+	public Ncco toNcco() {
+		return new Ncco("talk", text, LANGUAGE);
+	}
 }
