@@ -29,17 +29,17 @@ public class ReservationNotificationRequestService {
 	}
 
 	@Transactional(propagation = Propagation.NOT_SUPPORTED)
-	public void request(UUID reservationId, SmsEligibility eligibility, String text) {
+	public void request(UUID reservationId, SmsEligibility eligibility) {
 		Objects.requireNonNull(reservationId, "reservationId must not be null");
 		Objects.requireNonNull(eligibility, "eligibility must not be null");
 		if (messageSender.isEmpty()) {
 			if (eligibility != SmsEligibility.CAN_RECEIVE_SMS) {
-				preparationService.prepare(reservationId, eligibility, null);
+				preparationService.prepare(reservationId, eligibility);
 			}
 			return;
 		}
 
-		preparationService.prepare(reservationId, eligibility, text).ifPresent(request -> {
+		preparationService.prepare(reservationId, eligibility).ifPresent(request -> {
 			NotificationMessageResult result;
 			try {
 				result = Objects.requireNonNull(

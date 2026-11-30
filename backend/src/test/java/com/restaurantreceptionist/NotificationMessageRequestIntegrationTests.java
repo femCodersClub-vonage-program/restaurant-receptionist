@@ -114,6 +114,8 @@ class NotificationMessageRequestIntegrationTests {
 				String.class,
 				request.notificationId())).isEqualTo("PENDING");
 			assertThat(request.recipient()).isEqualTo("+34600000000");
+			assertThat(request.text())
+				.isEqualTo("Tu reserva está confirmada para el 14/05/2027 a las 13:30 para 2 personas. ¡Te esperamos!");
 
 			callbackService.apply(new MessagesStatusCallback(
 				MESSAGE_ID, NotificationStatus.DELIVERED, request.notificationId().toString()));
@@ -122,7 +124,7 @@ class NotificationMessageRequestIntegrationTests {
 
 		transaction.executeWithoutResult(status -> {
 			assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isTrue();
-			requestService.request(reservationId, SmsEligibility.CAN_RECEIVE_SMS, "Fictional confirmation");
+			requestService.request(reservationId, SmsEligibility.CAN_RECEIVE_SMS);
 			assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isTrue();
 		});
 
@@ -140,7 +142,7 @@ class NotificationMessageRequestIntegrationTests {
 		when(messageSender.send(any(NotificationMessageRequest.class)))
 			.thenReturn(new NotificationMessageResult.OutcomeUnknown());
 
-		requestService.request(reservationId, SmsEligibility.CAN_RECEIVE_SMS, "Fictional confirmation");
+		requestService.request(reservationId, SmsEligibility.CAN_RECEIVE_SMS);
 
 		ReservationNotification pendingResolution =
 			notificationRepository.findByReservationId(reservationId).orElseThrow();
@@ -164,8 +166,8 @@ class NotificationMessageRequestIntegrationTests {
 		when(messageSender.send(any(NotificationMessageRequest.class)))
 			.thenReturn(new NotificationMessageResult.OutcomeUnknown());
 
-		requestService.request(reservationId, SmsEligibility.CAN_RECEIVE_SMS, "Fictional confirmation");
-		requestService.request(reservationId, SmsEligibility.CAN_RECEIVE_SMS, "Fictional confirmation");
+		requestService.request(reservationId, SmsEligibility.CAN_RECEIVE_SMS);
+		requestService.request(reservationId, SmsEligibility.CAN_RECEIVE_SMS);
 
 		ReservationNotification notification = notificationRepository.findByReservationId(reservationId).orElseThrow();
 		assertThat(notification.getStatus()).isEqualTo(NotificationStatus.REQUEST_OUTCOME_UNKNOWN);
@@ -194,8 +196,8 @@ class NotificationMessageRequestIntegrationTests {
 
 		try {
 			assertThat(reservationLocked.await(10, TimeUnit.SECONDS)).isTrue();
-			Future<?> duplicateRequest = executor.submit(() -> requestService.request(
-				reservationId, SmsEligibility.CAN_RECEIVE_SMS, "Fictional confirmation"));
+			Future<?> duplicateRequest = executor.submit(
+				() -> requestService.request(reservationId, SmsEligibility.CAN_RECEIVE_SMS));
 
 			assertThatThrownBy(() -> duplicateRequest.get(500, TimeUnit.MILLISECONDS))
 				.isInstanceOf(TimeoutException.class);
@@ -211,18 +213,6 @@ class NotificationMessageRequestIntegrationTests {
 			releaseReservation.countDown();
 			executor.shutdownNow();
 		}
-	}
-
-	@Test
-	void rejectsTextOverTheSdkLimitWithoutPersistingPending() {
-		UUID reservationId = savedReservationId();
-
-		assertThatThrownBy(() -> requestService.request(
-			reservationId, SmsEligibility.CAN_RECEIVE_SMS, "x".repeat(1001)))
-			.isInstanceOf(IllegalArgumentException.class);
-
-		assertThat(notificationRepository.findByReservationId(reservationId)).isEmpty();
-		verifyNoInteractions(messageSender);
 	}
 
 	@Test
@@ -252,7 +242,7 @@ class NotificationMessageRequestIntegrationTests {
 			.thenReturn(new NotificationMessageResult.RequestFailed(
 				NotificationFailureReason.PROVIDER_REQUEST_REJECTED));
 
-		requestService.request(reservationId, SmsEligibility.CAN_RECEIVE_SMS, "Fictional confirmation");
+		requestService.request(reservationId, SmsEligibility.CAN_RECEIVE_SMS);
 
 		ReservationNotification notification = notificationRepository.findByReservationId(reservationId).orElseThrow();
 		assertThat(notification.getStatus()).isEqualTo(NotificationStatus.REQUEST_FAILED);
@@ -266,7 +256,7 @@ class NotificationMessageRequestIntegrationTests {
 	void recordsNoRequestWithoutCallingTheProviderWhenSmsCannotBeReceived() {
 		UUID reservationId = savedReservationId();
 
-		requestService.request(reservationId, SmsEligibility.CANNOT_RECEIVE_SMS, null);
+		requestService.request(reservationId, SmsEligibility.CANNOT_RECEIVE_SMS);
 
 		ReservationNotification notification = notificationRepository.findByReservationId(reservationId).orElseThrow();
 		assertThat(notification.getStatus()).isEqualTo(NotificationStatus.NOT_REQUESTED_CANNOT_RECEIVE);
@@ -277,7 +267,7 @@ class NotificationMessageRequestIntegrationTests {
 	void recordsCannotReceiveReasonWhenMessagesAreDisabled() {
 		UUID reservationId = savedReservationId();
 
-		disabledRequestService().request(reservationId, SmsEligibility.CANNOT_RECEIVE_SMS, null);
+		disabledRequestService().request(reservationId, SmsEligibility.CANNOT_RECEIVE_SMS);
 
 		ReservationNotification notification = notificationRepository.findByReservationId(reservationId).orElseThrow();
 		assertThat(notification.getStatus()).isEqualTo(NotificationStatus.NOT_REQUESTED_CANNOT_RECEIVE);
@@ -288,7 +278,7 @@ class NotificationMessageRequestIntegrationTests {
 	void recordsUnknownReasonWhenMessagesAreDisabled() {
 		UUID reservationId = savedReservationId();
 
-		disabledRequestService().request(reservationId, SmsEligibility.UNKNOWN, null);
+		disabledRequestService().request(reservationId, SmsEligibility.UNKNOWN);
 
 		ReservationNotification notification = notificationRepository.findByReservationId(reservationId).orElseThrow();
 		assertThat(notification.getStatus()).isEqualTo(NotificationStatus.NOT_REQUESTED_CAPABILITY_UNKNOWN);

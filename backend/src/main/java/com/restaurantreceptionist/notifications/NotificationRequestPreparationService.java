@@ -28,8 +28,7 @@ public class NotificationRequestPreparationService {
 	@Transactional(propagation = Propagation.REQUIRES_NEW)
 	public Optional<NotificationMessageRequest> prepare(
 		UUID reservationId,
-		SmsEligibility eligibility,
-		String text) {
+		SmsEligibility eligibility) {
 		Objects.requireNonNull(reservationId, "reservationId must not be null");
 		Objects.requireNonNull(eligibility, "eligibility must not be null");
 
@@ -54,6 +53,7 @@ public class NotificationRequestPreparationService {
 				yield Optional.empty();
 			}
 			case CAN_RECEIVE_SMS -> {
+				String text = ReservationConfirmationSmsMessageFormatter.format(reservation);
 				NotificationMessageRequest.validate(reservation.getPhoneNumber(), text);
 				ReservationNotification notification = notificationRepository.saveAndFlush(
 					ReservationNotification.pending(reservationId));

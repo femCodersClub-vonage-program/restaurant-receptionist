@@ -31,7 +31,6 @@ class NotificationRequestPreparationServiceTests {
 		UUID.fromString("00000000-0000-0000-0000-000000000033");
 	private static final UUID NOTIFICATION_ID =
 		UUID.fromString("00000000-0000-0000-0000-000000000034");
-	private static final String TEXT = "Fictional reservation confirmation";
 
 	@Mock
 	private ReservationRepository reservationRepository;
@@ -54,9 +53,12 @@ class NotificationRequestPreparationServiceTests {
 		stubReservationAndNoExistingNotification();
 		stubSavedNotification();
 
-		var prepared = service.prepare(RESERVATION_ID, SmsEligibility.CAN_RECEIVE_SMS, TEXT);
+		var prepared = service.prepare(RESERVATION_ID, SmsEligibility.CAN_RECEIVE_SMS);
 
-		assertThat(prepared).contains(new NotificationMessageRequest(NOTIFICATION_ID, "+34600000000", TEXT));
+		assertThat(prepared).contains(new NotificationMessageRequest(
+			NOTIFICATION_ID,
+			"+34600000000",
+			"Tu reserva está confirmada para el 14/05/2027 a las 13:30 para 2 personas. ¡Te esperamos!"));
 		ArgumentCaptor<ReservationNotification> notificationCaptor =
 			ArgumentCaptor.forClass(ReservationNotification.class);
 		verify(notificationRepository).saveAndFlush(notificationCaptor.capture());
@@ -64,10 +66,25 @@ class NotificationRequestPreparationServiceTests {
 	}
 
 	@Test
+	void formatsApprovedMessageForOneGuest() {
+		when(reservationRepository.findForUpdateById(RESERVATION_ID))
+			.thenReturn(Optional.of(reservationWithPartySize((short) 1)));
+		when(notificationRepository.findByReservationId(RESERVATION_ID)).thenReturn(Optional.empty());
+		stubSavedNotification();
+
+		var prepared = service.prepare(RESERVATION_ID, SmsEligibility.CAN_RECEIVE_SMS);
+
+		assertThat(prepared).contains(new NotificationMessageRequest(
+			NOTIFICATION_ID,
+			"+34600000000",
+			"Tu reserva está confirmada para el 14/05/2027 a las 13:30 para 1 persona. ¡Te esperamos!"));
+	}
+
+	@Test
 	void persistsNoRequestReasonWhenContactCannotReceiveSms() {
 		stubReservationAndNoExistingNotification();
 
-		var prepared = service.prepare(RESERVATION_ID, SmsEligibility.CANNOT_RECEIVE_SMS, null);
+		var prepared = service.prepare(RESERVATION_ID, SmsEligibility.CANNOT_RECEIVE_SMS);
 
 		assertThat(prepared).isEmpty();
 		ArgumentCaptor<ReservationNotification> notificationCaptor =
@@ -81,7 +98,7 @@ class NotificationRequestPreparationServiceTests {
 	void persistsDistinctNoRequestReasonWhenSmsCapabilityIsUnknown() {
 		stubReservationAndNoExistingNotification();
 
-		var prepared = service.prepare(RESERVATION_ID, SmsEligibility.UNKNOWN, null);
+		var prepared = service.prepare(RESERVATION_ID, SmsEligibility.UNKNOWN);
 
 		assertThat(prepared).isEmpty();
 		ArgumentCaptor<ReservationNotification> notificationCaptor =
@@ -97,7 +114,7 @@ class NotificationRequestPreparationServiceTests {
 		when(notificationRepository.findByReservationId(RESERVATION_ID))
 			.thenReturn(Optional.of(savedNotification));
 
-		var prepared = service.prepare(RESERVATION_ID, SmsEligibility.CAN_RECEIVE_SMS, TEXT);
+		var prepared = service.prepare(RESERVATION_ID, SmsEligibility.CAN_RECEIVE_SMS);
 
 		assertThat(prepared).isEmpty();
 		verify(notificationRepository, never()).saveAndFlush(any());
@@ -107,20 +124,9 @@ class NotificationRequestPreparationServiceTests {
 	void refusesToPrepareNotificationForMissingReservation() {
 		when(reservationRepository.findForUpdateById(RESERVATION_ID)).thenReturn(Optional.empty());
 
-		assertThatThrownBy(() -> service.prepare(RESERVATION_ID, SmsEligibility.CAN_RECEIVE_SMS, TEXT))
+		assertThatThrownBy(() -> service.prepare(RESERVATION_ID, SmsEligibility.CAN_RECEIVE_SMS))
 			.isInstanceOf(IllegalArgumentException.class);
 		verifyNoInteractions(notificationRepository);
-	}
-
-	@Test
-	void validatesTextBeforePersistingPendingNotification() {
-		stubReservationAndNoExistingNotification();
-
-		assertThatThrownBy(() ->
-			service.prepare(RESERVATION_ID, SmsEligibility.CAN_RECEIVE_SMS, "x".repeat(1001)))
-			.isInstanceOf(IllegalArgumentException.class);
-
-		verify(notificationRepository, never()).saveAndFlush(any());
 	}
 
 	@Test
@@ -129,7 +135,7 @@ class NotificationRequestPreparationServiceTests {
 			.thenReturn(Optional.of(reservationWithPhone("0034600000000")));
 		when(notificationRepository.findByReservationId(RESERVATION_ID)).thenReturn(Optional.empty());
 
-		assertThatThrownBy(() -> service.prepare(RESERVATION_ID, SmsEligibility.CAN_RECEIVE_SMS, TEXT))
+		assertThatThrownBy(() -> service.prepare(RESERVATION_ID, SmsEligibility.CAN_RECEIVE_SMS))
 			.isInstanceOf(IllegalArgumentException.class);
 
 		verify(notificationRepository, never()).saveAndFlush(any());
@@ -151,6 +157,14 @@ class NotificationRequestPreparationServiceTests {
 	}
 
 	private static Reservation reservationWithPhone(String phoneNumber) {
+		return reservationWithPartySize((short) 2, phoneNumber);
+	}
+
+	private static Reservation reservationWithPartySize(short partySize) {
+		return reservationWithPartySize(partySize, "+34600000000");
+	}
+
+	private static Reservation reservationWithPartySize(short partySize, String phoneNumber) {
 		return new Reservation(
 			"Fictional",
 			"Guest",
@@ -158,6 +172,6 @@ class NotificationRequestPreparationServiceTests {
 			LocalDate.of(2027, 5, 14),
 			LocalTime.of(13, 30),
 			DiningSession.LUNCH,
-			(short) 2);
+			partySize);
 	}
 }
