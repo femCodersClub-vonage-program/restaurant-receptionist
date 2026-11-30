@@ -74,6 +74,41 @@ class VoiceCallSessionTests {
 	}
 
 	@Test
+	void markCompletedSetsCompletedStateAndReservationWhenActive() {
+		var session = newSession();
+		var reservationId = UUID.randomUUID();
+
+		boolean applied = session.markCompleted(reservationId, NOW);
+
+		assertThat(applied).isTrue();
+
+		assertThat(session.getState()).isEqualTo(CallState.COMPLETED);
+
+		assertThat(session.getReservationId()).isEqualTo(reservationId);
+		assertThat(session.getTerminalAt()).isEqualTo(NOW);
+		assertThat(session.isActive()).isFalse();
+	}
+
+	@Test
+	void markCompletedDoesNotRegressTerminalState() {
+		var session = newSession();
+		session.markAbandoned(EndReason.DECLINED, DisconnectedBy.CALLER, NOW);
+
+		boolean applied = session.markCompleted(UUID.randomUUID(), NOW.plusSeconds(60));
+
+		assertThat(applied).isFalse();
+
+		assertThat(session.getState()).isEqualTo(CallState.ABANDONED);
+		assertThat(session.getReservationId()).isNull();
+		assertThat(session.getTerminalAt()).isEqualTo(NOW);
+	}
+
+	@Test
+	void markCompletedRejectsNullReservationId() {
+		assertThatNullPointerException().isThrownBy(() -> newSession().markCompleted(null, NOW));
+	}
+
+	@Test
 	void createProducesActiveSessionWithInitialGreeting() {
 		var session = VoiceCallSession.create("call-leg-uuid", "conversation-uuid");
 

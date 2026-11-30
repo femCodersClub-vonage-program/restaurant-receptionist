@@ -54,6 +54,10 @@ public class VoiceCallSession {
 	@Column(name = "disconnected_by", length = 20)
 	private DisconnectedBy disconnectedBy;
 
+	@JdbcTypeCode(SqlTypes.UUID)
+	@Column(name = "reservation_id", unique = true)
+	private UUID reservationId;
+
 	@Version
 	private Long version;
 
@@ -98,6 +102,18 @@ public class VoiceCallSession {
 			return false;
 		}
 		this.state = CallState.EXPIRED;
+		this.terminalAt = now;
+		return true;
+	}
+
+	public boolean markCompleted(UUID reservationId, Instant now) {
+		Objects.requireNonNull(reservationId, "reservationId must not be null");
+		Objects.requireNonNull(now, "now must not be null");
+		if (state != CallState.ACTIVE) {
+			return false;
+		}
+		this.state = CallState.COMPLETED;
+		this.reservationId = reservationId;
 		this.terminalAt = now;
 		return true;
 	}
@@ -148,6 +164,10 @@ public class VoiceCallSession {
 
 	public DisconnectedBy getDisconnectedBy() {
 		return disconnectedBy;
+	}
+
+	public UUID getReservationId() {
+		return reservationId;
 	}
 
 	public Long getVersion() {
