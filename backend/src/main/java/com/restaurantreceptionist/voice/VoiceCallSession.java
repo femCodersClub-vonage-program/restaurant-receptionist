@@ -126,6 +126,10 @@ public class VoiceCallSession {
 		return currentStep;
 	}
 
+	public void setCurrentStep(CurrentStep currentStep) {
+		this.currentStep = currentStep;
+	}
+
 	public String getCurrentStepName() {
 		return currentStep.name();
 	}
