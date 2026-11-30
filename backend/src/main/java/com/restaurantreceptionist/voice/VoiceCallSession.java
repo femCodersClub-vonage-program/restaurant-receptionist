@@ -28,7 +28,7 @@ public class VoiceCallSession {
 	private String conversationUuid;
 
 	@Enumerated(EnumType.STRING)
-	@Column(name = "state", nullable = false, length = 20)
+	@Column(name = "state", nullable = false, length = 25)
 	private CallState state;
 
 	@Enumerated(EnumType.STRING)
