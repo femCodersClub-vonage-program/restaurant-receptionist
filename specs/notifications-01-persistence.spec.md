@@ -4,7 +4,7 @@
 > Branch (#30): `feature/30-notification-persistence`
 > Branch (#34): `feature/34-messages-status-callbacks`
 > Status: #30 done in [PR #53](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/pull/53); #34 done in [PR #58](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/pull/58); #33 pending
-> Last updated: 2026-11-29
+> Last updated: 2026-11-30
 
 ---
 
@@ -63,7 +63,11 @@ The scope and acceptance criteria in this section describe the published #30 per
 - Keep the reservation confirmed if the provider request fails, times out, or has an ambiguous outcome. Record `PENDING` before the request, then `ACCEPTED`, `REQUEST_FAILED` only when the request is known not to have been accepted, or `REQUEST_OUTCOME_UNKNOWN` when the outcome is ambiguous. Do not retry an ambiguous request.
 - The mentor-approved #33 contract uses Messages v1 with application JWT. An explicit `429` is `REQUEST_FAILED / PROVIDER_REQUEST_REJECTED` and is not retried. A `202` without a usable `message_uuid` may be `REQUEST_OUTCOME_UNKNOWN`; do not retry it, and allow a later callback to resolve it through `client_ref`. Use `PROVIDER_UNAVAILABLE` only when the SDK shows that the request could not reach Vonage; if transmission may have begun, record `REQUEST_OUTCOME_UNKNOWN`.
 - Validate the recipient's E.164 format and the pinned SDK's 1000-character text limit before committing `PENDING`; invalid local request data must not leave a pending notification without a provider request.
-- Use the notification UUID as `client_ref`. Use this provisional SMS copy for #33 pending mentor approval: “Tu reserva está confirmada para el [fecha] a las [hora] para [n] personas. ¡Te esperamos!”. Keep it out of the transport adapter; automated tests use fictional content. Manual reservations follow the same approved product policy, but their SMS trigger is later work after the telephone journey and needs reviewed issue scope.
+- Use the notification UUID as `client_ref`. The mentor approved the following customer-facing SMS copy and formats on 2026-11-30:
+  - One guest: “Tu reserva está confirmada para el {fecha} a las {hora} para 1 persona. ¡Te esperamos!”
+  - More than one guest: “Tu reserva está confirmada para el {fecha} a las {hora} para {n} personas. ¡Te esperamos!”
+  - Format the reservation date as `dd/MM/yyyy` and arrival time as `HH:mm` using a 24-hour clock.
+  Compose the message in the notifications application layer from the persisted confirmed reservation, and keep it out of the transport adapter. Do not store full SMS content. Automated tests use fictional content. Manual reservations follow the same approved product policy, but their SMS trigger is later work after the telephone journey and needs reviewed issue scope.
 - Commit `PENDING` in its own transaction before the Messages request, so an early status callback can find it. Make the request outside any database transaction. Then apply the outcome in a new transaction that loads the notification through the row-locking lookup by `id`. Never hold the lock while waiting for Vonage.
 - Record every outcome the entity ignores, in particular a known-not-accepted outcome after a callback. Log only the notification `id` and the failure reason, with no contact number, message content, or provider error body.
 - Validate with provider test doubles, including accepted, rejected, failed, and ambiguous request outcomes. No automated test may spend credits by default.
@@ -217,7 +221,7 @@ Reconciling a request outcome that arrives after a callback:
 
 ### Vonage integration
 
-The [research spec](vonage-01-contract-verification.spec.md) supplies documented message identifiers, lifecycle states, and callback behaviour. Issue #30 makes no external request. The #33 send adapter and #34 callback follow their approved contracts; production SMS wording remains pending review.
+The [research spec](vonage-01-contract-verification.spec.md) supplies documented message identifiers, lifecycle states, and callback behaviour. Issue #30 makes no external request. The #33 send adapter and #34 callback follow their approved contracts; the mentor-approved production SMS wording and formats are recorded in [SMS request after confirmation](#sms-request-after-confirmation).
 
 ## Security and data handling
 

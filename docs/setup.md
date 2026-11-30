@@ -86,7 +86,7 @@ PostgreSQL applies `POSTGRES_DB`, `POSTGRES_USER`, and `POSTGRES_PASSWORD` only 
 
 ## Configure optional outbound Vonage Messages
 
-The mentor has approved the Messages v1 request and JWT authentication for the adapter. Outbound SMS remains disabled by default; only enable local live sends after the final message wording is approved and your own Vonage application and sender are configured:
+The mentor has approved the Messages v1 request, JWT authentication, and the SMS copy and formats recorded in the [notification spec](../specs/notifications-01-persistence.spec.md#sms-request-after-confirmation). Outbound SMS remains disabled by default; only enable local live sends for an authorized controlled test with your own Vonage application and sender configured:
 
 ```text
 VONAGE_MESSAGES_ENABLED=false

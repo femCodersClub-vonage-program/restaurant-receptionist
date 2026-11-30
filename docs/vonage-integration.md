@@ -24,7 +24,7 @@ The MVP uses Messages API to request an SMS reservation confirmation after the r
 - The backend must record known delivery states and errors after their behaviour and webhooks have been verified.
 - A failed notification must not cancel a confirmed reservation.
 
-The #33 adapter uses Messages v1, application JWT, and the notification UUID as `client_ref`. Sending is disabled by default; configure each developer's application and sender locally as described in the [setup guide](setup.md). The approved request and outcome rules, including retry handling and provisional SMS wording, are recorded in the [notification spec](../specs/notifications-01-persistence.spec.md#sms-request-after-confirmation). Keep SDK request logging disabled because it may expose credentials or message content.
+The #33 adapter uses Messages v1, application JWT, and the notification UUID as `client_ref`. Sending is disabled by default; configure each developer's application and sender locally as described in the [setup guide](setup.md). The approved request and outcome rules, including retry handling and SMS wording, are recorded in the [notification spec](../specs/notifications-01-persistence.spec.md#sms-request-after-confirmation). Keep SDK request logging disabled because it may expose credentials or message content.
 
 ## Inbound webhook verification
 
