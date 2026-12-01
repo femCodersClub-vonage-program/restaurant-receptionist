@@ -9,11 +9,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import com.restaurantreceptionist.notifications.SmsEligibility;
+import com.restaurantreceptionist.reservations.SpanishPhoneNumber;
 
 /**
  * Parses spoken Spanish answers into typed values. Pure helpers with no
@@ -33,9 +33,6 @@ public final class CaptureParsers {
 		Map.entry("mayo", 5), Map.entry("junio", 6), Map.entry("julio", 7), Map.entry("agosto", 8),
 		Map.entry("septiembre", 9), Map.entry("setiembre", 9), Map.entry("octubre", 10),
 		Map.entry("noviembre", 11), Map.entry("diciembre", 12));
-
-	private static final Set<String> WEEKDAYS = Set.of(
-		"lunes", "martes", "miercoles", "jueves", "viernes", "sabado", "domingo");
 
 	private CaptureParsers() {
 	}
@@ -64,20 +61,6 @@ public final class CaptureParsers {
 		return parseDayMonthYear(value, today);
 	}
 
-	/**
-	 * Whether the answer is a weekday phrase ("este lunes") that RN-03 says to
-	 * turn back into a concrete date rather than interpret.
-	 */
-	public static boolean isWeekdayPhrase(String text) {
-		String value = SpanishNumberWords.normalize(text);
-		for (String token : value.split("\\s+")) {
-			if (WEEKDAYS.contains(token)) {
-				return true;
-			}
-		}
-		return false;
-	}
-
 	public static Optional<LocalTime> parseTime(String text) {
 		String value = SpanishNumberWords.normalize(text);
 		if (value.isBlank()) {
@@ -99,17 +82,13 @@ public final class CaptureParsers {
 		return text != null && !text.isBlank() && !text.matches(".*\\d.*");
 	}
 
-	public static boolean isSpanishPhoneNumber(String text) {
-		if (text == null) {
-			return false;
-		}
-		String digits = text.replaceAll("[^+\\d]", "");
-		if (isValidPhoneDigits(digits)) {
-			return true;
+	public static Optional<String> parseSpanishPhoneNumber(String text) {
+		Optional<String> normalized = SpanishPhoneNumber.normalize(text);
+		if (normalized.isPresent()) {
+			return normalized;
 		}
 		return SpanishNumberWords.parseDigitSequence(text)
-			.map(CaptureParsers::isValidPhoneDigits)
-			.orElse(false);
+			.flatMap(SpanishPhoneNumber::normalize);
 	}
 
 	public static Optional<SmsEligibility> parseSmsCapability(String text) {
@@ -149,9 +128,12 @@ public final class CaptureParsers {
 		if (day < 0) {
 			return Optional.empty();
 		}
-		int year = resolveYear(tokens, monthIndex, today, month, day);
+		Optional<Integer> year = resolveYear(tokens, monthIndex, today, month, day);
+		if (year.isEmpty()) {
+			return Optional.empty();
+		}
 		try {
-			return Optional.of(LocalDate.of(year, month, day));
+			return Optional.of(LocalDate.of(year.get(), month, day));
 		} catch (DateTimeException ignored) {
 			return Optional.empty();
 		}
@@ -172,24 +154,29 @@ public final class CaptureParsers {
 		return SpanishNumberWords.parse(String.join(" ", dayTokens));
 	}
 
-	private static int resolveYear(List<String> tokens, int monthIndex, LocalDate today, int month, int day) {
+	private static Optional<Integer> resolveYear(List<String> tokens, int monthIndex, LocalDate today, int month, int day) {
 		int index = monthIndex + 1;
 		if (index < tokens.size() && ("de".equals(tokens.get(index)) || "del".equals(tokens.get(index)))) {
 			index++;
-			List<String> yearTokens = tokens.subList(index, tokens.size());
-			String yearPhrase = String.join(" ", yearTokens);
-			if (yearPhrase.contains("que viene")) {
-				return today.getYear() + 1;
-			}
-			if (yearPhrase.contains("este ano") || yearPhrase.startsWith("este ")) {
-				return today.getYear();
-			}
-			Optional<Integer> explicitYear = SpanishNumberWords.parse(yearPhrase);
-			if (explicitYear.isPresent()) {
-				return explicitYear.get();
+		}
+		List<String> yearTokens = new ArrayList<>();
+		for (int i = index; i < tokens.size(); i++) {
+			String token = tokens.get(i);
+			if (!"ano".equals(token)) {
+				yearTokens.add(token);
 			}
 		}
-		return nextOccurrenceYear(today, month, day);
+		if (yearTokens.isEmpty()) {
+			return Optional.of(nextOccurrenceYear(today, month, day));
+		}
+		String yearPhrase = String.join(" ", yearTokens);
+		if (yearPhrase.contains("que viene")) {
+			return Optional.of(today.getYear() + 1);
+		}
+		if ("este".equals(yearPhrase)) {
+			return Optional.of(today.getYear());
+		}
+		return SpanishNumberWords.parse(yearPhrase);
 	}
 
 	private static int nextOccurrenceYear(LocalDate today, int month, int day) {
@@ -280,15 +267,5 @@ public final class CaptureParsers {
 			return hour < 12 ? hour + 12 : hour;
 		}
 		return hour;
-	}
-
-	private static boolean isValidPhoneDigits(String digits) {
-		if (digits.startsWith("+34")) {
-			return digits.length() == 12;
-		}
-		if (digits.startsWith("34")) {
-			return digits.length() == 11;
-		}
-		return digits.length() == 9 && digits.matches("[6789]\\d{8}");
 	}
 }

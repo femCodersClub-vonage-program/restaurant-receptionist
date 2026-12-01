@@ -33,17 +33,20 @@ class CaptureParsersTests {
 	}
 
 	@Test
-	void rejectsUnparseableDates() {
-		assertThat(CaptureParsers.parseDate("basura", TODAY)).isEmpty();
-		assertThat(CaptureParsers.parseDate(null, TODAY)).isEmpty();
+	void respectsExplicitYearNotPrecededByDe() {
+		assertThat(CaptureParsers.parseDate("14 de mayo 2028", TODAY)).contains(LocalDate.parse("2028-05-14"));
+		assertThat(CaptureParsers.parseDate("14 de mayo del año dos mil veinticinco", TODAY)).contains(LocalDate.parse("2025-05-14"));
 	}
 
 	@Test
-	void detectsWeekdayPhrases() {
-		assertThat(CaptureParsers.isWeekdayPhrase("este lunes")).isTrue();
-		assertThat(CaptureParsers.isWeekdayPhrase("el martes")).isTrue();
-		assertThat(CaptureParsers.isWeekdayPhrase("el próximo sábado")).isTrue();
-		assertThat(CaptureParsers.isWeekdayPhrase("once de noviembre")).isFalse();
+	void doesNotSilentlySubstituteUnparseableExplicitYear() {
+		assertThat(CaptureParsers.parseDate("14 de mayo de chiripa", TODAY)).isEmpty();
+	}
+
+	@Test
+	void rejectsUnparseableDates() {
+		assertThat(CaptureParsers.parseDate("basura", TODAY)).isEmpty();
+		assertThat(CaptureParsers.parseDate(null, TODAY)).isEmpty();
 	}
 
 	@Test
@@ -97,20 +100,21 @@ class CaptureParsersTests {
 	}
 
 	@Test
-	void acceptsSpanishPhoneNumbersAsDigits() {
-		assertThat(CaptureParsers.isSpanishPhoneNumber("+34 612 345 678")).isTrue();
-		assertThat(CaptureParsers.isSpanishPhoneNumber("612 345 678")).isTrue();
-		assertThat(CaptureParsers.isSpanishPhoneNumber("912345678")).isTrue();
-		assertThat(CaptureParsers.isSpanishPhoneNumber("512345678")).isFalse();
-		assertThat(CaptureParsers.isSpanishPhoneNumber("123")).isFalse();
-		assertThat(CaptureParsers.isSpanishPhoneNumber(null)).isFalse();
+	void normalizesSpanishPhoneNumbersAsDigits() {
+		assertThat(CaptureParsers.parseSpanishPhoneNumber("+34 612 345 678")).contains("+34612345678");
+		assertThat(CaptureParsers.parseSpanishPhoneNumber("612 345 678")).contains("+34612345678");
+		assertThat(CaptureParsers.parseSpanishPhoneNumber("912345678")).contains("+34912345678");
+		assertThat(CaptureParsers.parseSpanishPhoneNumber("34 612 345 678")).isEmpty();
+		assertThat(CaptureParsers.parseSpanishPhoneNumber("512345678")).isEmpty();
+		assertThat(CaptureParsers.parseSpanishPhoneNumber("123")).isEmpty();
+		assertThat(CaptureParsers.parseSpanishPhoneNumber(null)).isEmpty();
 	}
 
 	@Test
-	void acceptsSpanishPhoneNumbersSpokenAsWords() {
-		assertThat(CaptureParsers.isSpanishPhoneNumber(
-			"seiscientos treinta y cuatro tres tres nueve ochocientos tres")).isTrue();
-		assertThat(CaptureParsers.isSpanishPhoneNumber("seis uno dos tres cuatro cinco seis siete ocho")).isTrue();
+	void normalizesSpanishPhoneNumbersSpokenAsWords() {
+		assertThat(CaptureParsers.parseSpanishPhoneNumber(
+			"seiscientos treinta y cuatro tres tres nueve ochocientos tres")).contains("+34634339803");
+		assertThat(CaptureParsers.parseSpanishPhoneNumber("seis uno dos tres cuatro cinco seis siete ocho")).contains("+34612345678");
 	}
 
 	@Test
