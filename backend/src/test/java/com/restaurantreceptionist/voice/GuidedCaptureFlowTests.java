@@ -147,7 +147,8 @@ class GuidedCaptureFlowTests {
 
 		var result = flow.captureField(session, new CallerInput.ProviderError());
 
-		assertThat(result).isEqualTo(new CaptureResult.Prompt(VoiceFailureMessage.RETRY_STEP.text()));
+		assertThat(result).isEqualTo(new CaptureResult.Prompt(
+			VoiceFailureMessage.RETRY_STEP.text() + " " + CurrentStep.RESERVATION_DATE.getPrompt()));
 		assertThat(draft.getConsecutiveTechnicalFailures()).isEqualTo(1);
 		assertThat(draft.getStepAttempts()).isZero();
 	}
@@ -383,6 +384,91 @@ class GuidedCaptureFlowTests {
 
 		assertThatThrownBy(() -> flow.captureField(session, new CallerInput.Speech("hola")))
 			.isInstanceOf(IllegalStateException.class);
+	}
+
+	@Test
+	void correctionReturnsToSummaryAfterValidDate() {
+		var session = atStep(CurrentStep.RESERVATION_DATE);
+		var draft = VoiceReservationDraft.create(SESSION_ID);
+		draft.setCapturePurpose(CapturePurpose.CORRECTION);
+		draft.setReservationDate(LocalDate.parse("2027-05-20"));
+		when(draftRepository.findBySessionId(any())).thenReturn(Optional.of(draft));
+
+		var result = flow.captureField(session, new CallerInput.Speech("2027-05-22"));
+
+		assertThat(result).isEqualTo(new CaptureResult.SummaryReady());
+		assertThat(draft.getReservationDate()).isEqualTo(LocalDate.parse("2027-05-22"));
+		assertThat(session.getCurrentStep()).isEqualTo(CurrentStep.RESERVATION_DATE);
+	}
+
+	@Test
+	void correctionReturnsToSummaryAfterValidTime() {
+		var session = atStep(CurrentStep.ARRIVAL_TIME);
+		var draft = VoiceReservationDraft.create(SESSION_ID);
+		draft.setCapturePurpose(CapturePurpose.CORRECTION);
+		draft.setReservationDate(LocalDate.parse("2027-05-15"));
+		draft.setArrivalTime(LocalTime.parse("20:00"));
+		when(draftRepository.findBySessionId(any())).thenReturn(Optional.of(draft));
+
+		var result = flow.captureField(session, new CallerInput.Speech("21:00"));
+
+		assertThat(result).isEqualTo(new CaptureResult.SummaryReady());
+		assertThat(draft.getArrivalTime()).isEqualTo(LocalTime.parse("21:00"));
+		assertThat(session.getCurrentStep()).isEqualTo(CurrentStep.ARRIVAL_TIME);
+	}
+
+	@Test
+	void correctionReturnsToSummaryAfterValidPartySize() {
+		var session = atStep(CurrentStep.PARTY_SIZE);
+		var draft = VoiceReservationDraft.create(SESSION_ID);
+		draft.setCapturePurpose(CapturePurpose.CORRECTION);
+		draft.setReservationDate(LocalDate.parse("2027-05-15"));
+		draft.setArrivalTime(LocalTime.parse("21:00"));
+		when(draftRepository.findBySessionId(any())).thenReturn(Optional.of(draft));
+		when(availabilityService.checkPartyFit(any(), any(), anyInt()))
+			.thenReturn(new PartyFitResult.Fits(CapacitySummary.fromOccupied(DiningSession.DINNER, 0)));
+
+		var result = flow.captureField(session, new CallerInput.Speech("seis"));
+
+		assertThat(result).isEqualTo(new CaptureResult.SummaryReady());
+		assertThat(draft.getPartySize()).isEqualTo((short) 6);
+		assertThat(session.getCurrentStep()).isEqualTo(CurrentStep.PARTY_SIZE);
+	}
+
+	@Test
+	void correctionReturnsToSummaryAfterValidName() {
+		var session = atStep(CurrentStep.FIRST_NAME);
+		var draft = VoiceReservationDraft.create(SESSION_ID);
+		draft.setCapturePurpose(CapturePurpose.CORRECTION);
+		draft.setFirstName("Inés");
+		when(draftRepository.findBySessionId(any())).thenReturn(Optional.of(draft));
+
+		var result = flow.captureField(session, new CallerInput.Speech("María"));
+
+		assertThat(result).isEqualTo(new CaptureResult.SummaryReady());
+		assertThat(draft.getFirstName()).isEqualTo("María");
+		assertThat(session.getCurrentStep()).isEqualTo(CurrentStep.FIRST_NAME);
+	}
+
+	@Test
+	void correctingPhoneRequiresNewSmsAnswerBeforeSummary() {
+		var session = atStep(CurrentStep.PHONE_NUMBER);
+		var draft = VoiceReservationDraft.create(SESSION_ID);
+		draft.setCapturePurpose(CapturePurpose.CORRECTION);
+		draft.setPhoneNumber("+34612345678");
+		draft.setSmsCapability(SmsEligibility.CAN_RECEIVE_SMS);
+		when(draftRepository.findBySessionId(any())).thenReturn(Optional.of(draft));
+
+		var phoneResult = flow.captureField(session, new CallerInput.Speech("612 999 888"));
+
+		assertThat(phoneResult).isInstanceOf(CaptureResult.Prompt.class);
+		assertThat(session.getCurrentStep()).isEqualTo(CurrentStep.SMS_CAPABILITY);
+		assertThat(draft.getPhoneNumber()).isEqualTo("+34612999888");
+
+		var smsResult = flow.captureField(session, new CallerInput.Speech("no"));
+
+		assertThat(smsResult).isEqualTo(new CaptureResult.SummaryReady());
+		assertThat(draft.getSmsCapability()).isEqualTo(SmsEligibility.CANNOT_RECEIVE_SMS);
 	}
 
 	private static VoiceCallSession newSession() {
