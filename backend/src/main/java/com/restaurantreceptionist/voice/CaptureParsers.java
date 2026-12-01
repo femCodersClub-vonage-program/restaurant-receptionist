@@ -112,15 +112,22 @@ public final class CaptureParsers {
 			.orElse(false);
 	}
 
-	public static SmsEligibility parseSmsCapability(String text) {
+	public static Optional<SmsEligibility> parseSmsCapability(String text) {
 		String value = SpanishNumberWords.normalize(text);
+		if (value.isBlank()) {
+			return Optional.empty();
+		}
 		if (value.matches("s[ií]|si|yes|vale|correcto|por supuesto|claro")) {
-			return SmsEligibility.CAN_RECEIVE_SMS;
+			return Optional.of(SmsEligibility.CAN_RECEIVE_SMS);
 		}
 		if ("no".equals(value)) {
-			return SmsEligibility.CANNOT_RECEIVE_SMS;
+			return Optional.of(SmsEligibility.CANNOT_RECEIVE_SMS);
 		}
-		return SmsEligibility.UNKNOWN;
+
+		if (value.matches("no lo s[eé]|no s[eé]")) {
+			return Optional.of(SmsEligibility.UNKNOWN);
+		}
+		return Optional.empty();
 	}
 
 	private static Optional<LocalDate> parseDayMonthYear(String value, LocalDate today) {
