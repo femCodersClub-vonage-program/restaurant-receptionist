@@ -8,11 +8,11 @@ class TechnicalFailureActionTests {
 
 	@Test
 	void firstFailureRepeatsStep() {
-		assertThat(TechnicalFailureAction.after(false)).isEqualTo(TechnicalFailureAction.REPEAT_STEP);
+		assertThat(TechnicalFailureAction.after(0)).isEqualTo(TechnicalFailureAction.REPEAT_STEP);
 	}
 
 	@Test
 	void secondConsecutiveFailureEndsCall() {
-		assertThat(TechnicalFailureAction.after(true)).isEqualTo(TechnicalFailureAction.END_CALL);
+		assertThat(TechnicalFailureAction.after(1)).isEqualTo(TechnicalFailureAction.END_CALL);
 	}
 }
