@@ -91,6 +91,26 @@ public class VoiceReservationDraft {
 		return new VoiceReservationDraft(sessionId);
 	}
 
+	public void positionAt (CapturePurpose purpose){
+		if (purpose == null) throw new IllegalArgumentException("Can not resume capture because current purpose is null");
+		this.capturePurpose = purpose;
+		setStepAttempts(0);
+		setConsecutiveTechnicalFailures(0);
+	}
+
+	public void clearAttemptsAndFailures(){
+		setStepAttempts(0);
+		setConsecutiveTechnicalFailures(0);
+	}
+
+	public void incrementTechnicalFailures(){
+		this.consecutiveTechnicalFailures++;
+	}
+
+	public void incrementStepAttempts(){
+		this.stepAttempts++;
+	}
+
 	public UUID getId() {
 		return id;
 	}
@@ -184,6 +204,8 @@ public class VoiceReservationDraft {
 	}
 
 	public void setStepAttempts(int stepAttempts) {
+		if (stepAttempts < 0) throw new IllegalArgumentException("stepAttempts cannot be null");
+		if (stepAttempts > 3) throw new IllegalArgumentException("stepAttempts cannot be greater than 3");
 		this.stepAttempts = stepAttempts;
 	}
 
@@ -200,6 +222,8 @@ public class VoiceReservationDraft {
 	}
 
 	public void setConsecutiveTechnicalFailures(int consecutiveTechnicalFailures) {
+		if (stepAttempts < 0) throw new IllegalArgumentException("consecutiveTechnicalFailures cannot be null");
+		if (stepAttempts > 2) throw new IllegalArgumentException("consecutiveTechnicalFailures cannot be greater than 2");
 		this.consecutiveTechnicalFailures = consecutiveTechnicalFailures;
 	}
 
