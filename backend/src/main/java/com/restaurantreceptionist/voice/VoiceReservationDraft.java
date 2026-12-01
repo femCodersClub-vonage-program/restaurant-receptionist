@@ -1,5 +1,6 @@
 package com.restaurantreceptionist.voice;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -231,6 +232,14 @@ public class VoiceReservationDraft {
 		if (consecutiveTechnicalFailures < 0) throw new IllegalArgumentException("consecutiveTechnicalFailures cannot be negative");
 		if (consecutiveTechnicalFailures > MAX_TECH_FAILURES) throw new IllegalArgumentException("consecutiveTechnicalFailures cannot be greater than 2");
 		this.consecutiveTechnicalFailures = consecutiveTechnicalFailures;
+	}
+
+	public boolean reservationForTodayAtPastHour(Clock clock){
+		return reservationDate != null && arrivalTime != null && reservationDate.equals(LocalDate.now(clock)) && !arrivalTime.isAfter(LocalTime.now(clock));
+	}
+
+	public boolean hasDateTimeAndPartySize(){
+		return reservationDate != null && arrivalTime != null && partySize != null;
 	}
 
 	public boolean isStepAttemptsAtMax(){
