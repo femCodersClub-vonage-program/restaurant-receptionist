@@ -61,18 +61,18 @@ public class GuidedCaptureFlow {
 		CurrentStep step = session.getCurrentStep();
 		VoiceReservationDraft draft = requireDraft(session);
 		return switch (input) {
-			case CallerInput.ProviderError ignored -> handleProviderError(draft);
+			case CallerInput.ProviderError ignored -> handleProviderError(draft, step);
 			case CallerInput.NoInput ignored -> handleFailedAttempt(draft, step, CallerInputRetryMessage.RETRY_STEP);
 			case CallerInput.Speech(String text) -> handleSpeech(session, draft, step, text);
 		};
 	}
 
-	private CaptureResult handleProviderError(VoiceReservationDraft draft) {
+	private CaptureResult handleProviderError(VoiceReservationDraft draft, CurrentStep step) {
 		TechnicalFailureAction action = TechnicalFailureAction.after(draft.getConsecutiveTechnicalFailures());
 		draft.incrementTechnicalFailures();
 		return action == TechnicalFailureAction.END_CALL
 			? new CaptureResult.EndedWithoutReservation(VoiceFailureMessage.END_CALL.text())
-			: new CaptureResult.Prompt(VoiceFailureMessage.RETRY_STEP.text());
+			: new CaptureResult.Prompt(VoiceFailureMessage.RETRY_STEP.text() + " " + step.getPrompt());
 	}
 
 	private CaptureResult handleFailedAttempt(VoiceReservationDraft draft, CurrentStep step, CallerInputRetryMessage failureMessage) {
@@ -81,6 +81,14 @@ public class GuidedCaptureFlow {
 			return new CaptureResult.EndedWithoutReservation(CallerInputRetryMessage.END_CALL.text());
 		}
 		return new CaptureResult.Prompt(failureMessage.text() + " " + step.getPrompt());
+	}
+
+	private CaptureResult afterSuccessfulCapture(VoiceCallSession session, VoiceReservationDraft draft, CurrentStep nextStep) {
+		if (draft.getCapturePurpose() == CapturePurpose.CORRECTION) {
+			return new CaptureResult.SummaryReady();
+		}
+		session.setCurrentStep(nextStep);
+		return new CaptureResult.Prompt(nextStep.getPrompt());
 	}
 
 	private CaptureResult handleSpeech(VoiceCallSession session, VoiceReservationDraft draft, CurrentStep step, String text) {
@@ -108,8 +116,7 @@ public class GuidedCaptureFlow {
 		}
 		draft.setReservationDate(parsed.get());
 		draft.clearAttemptsAndFailures();
-		session.setCurrentStep(CurrentStep.ARRIVAL_TIME);
-		return new CaptureResult.Prompt(CurrentStep.ARRIVAL_TIME.getPrompt());
+		return afterSuccessfulCapture(session, draft, CurrentStep.ARRIVAL_TIME);
 	}
 
 	private CaptureResult applyTime(VoiceCallSession session, VoiceReservationDraft draft, String text) {
@@ -130,8 +137,7 @@ public class GuidedCaptureFlow {
 
 		draft.setArrivalTime(time);
 		draft.clearAttemptsAndFailures();
-		session.setCurrentStep(CurrentStep.PARTY_SIZE);
-		return new CaptureResult.Prompt(CurrentStep.PARTY_SIZE.getPrompt());
+		return afterSuccessfulCapture(session, draft, CurrentStep.PARTY_SIZE);
 	}
 
 	private CaptureResult applyPartySize(VoiceCallSession session, VoiceReservationDraft draft, String text) {
@@ -148,8 +154,7 @@ public class GuidedCaptureFlow {
 			case PartyFitResult.Fits ignored -> {
 				draft.setPartySize(parsed.get().shortValue());
 				draft.clearAttemptsAndFailures();
-				session.setCurrentStep(CurrentStep.FIRST_NAME);
-				yield new CaptureResult.Prompt(CurrentStep.FIRST_NAME.getPrompt());
+				yield afterSuccessfulCapture(session, draft, CurrentStep.FIRST_NAME);
 			}
 			case PartyFitResult.InsufficientCapacity ignored -> {
 				draft.setPartySize(parsed.get().shortValue());
@@ -168,8 +173,7 @@ public class GuidedCaptureFlow {
 		}
 		draft.setFirstName(text);
 		draft.clearAttemptsAndFailures();
-		session.setCurrentStep(CurrentStep.LAST_NAME);
-		return new CaptureResult.Prompt(CurrentStep.LAST_NAME.getPrompt());
+		return afterSuccessfulCapture(session, draft, CurrentStep.LAST_NAME);
 	}
 
 	private CaptureResult applyLastName(VoiceCallSession session, VoiceReservationDraft draft, String text) {
@@ -178,8 +182,7 @@ public class GuidedCaptureFlow {
 		}
 		draft.setLastName(text);
 		draft.clearAttemptsAndFailures();
-		session.setCurrentStep(CurrentStep.PHONE_NUMBER);
-		return new CaptureResult.Prompt(CurrentStep.PHONE_NUMBER.getPrompt());
+		return afterSuccessfulCapture(session, draft, CurrentStep.PHONE_NUMBER);
 	}
 
 	private CaptureResult applyPhone(VoiceCallSession session, VoiceReservationDraft draft, String text) {
