@@ -8,6 +8,9 @@ ALTER TABLE voice_call_sessions
     ADD CONSTRAINT chk_voice_call_sessions_state
         CHECK (state IN ('ACTIVE', 'ABANDONED', 'COMPLETED', 'EXPIRED', 'ENDED_WITHOUT_RESERVATION'));
 
+ALTER TABLE voice_call_sessions
+    ADD COLUMN current_turn_id TEXT;
+
 CREATE TABLE voice_reservation_drafts (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     session_id UUID NOT NULL,

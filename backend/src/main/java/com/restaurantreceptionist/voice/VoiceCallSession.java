@@ -35,6 +35,9 @@ public class VoiceCallSession {
 	@Column(name = "current_step", length = 64)
 	private CurrentStep currentStep;
 
+	@Column(name = "current_turn_id")
+	private String currentTurnId;
+
 	@CreatedDate
 	@Column(name = "created_at", nullable = false, updatable = false)
 	private Instant createdAt;
@@ -128,6 +131,14 @@ public class VoiceCallSession {
 
 	public void setCurrentStep(CurrentStep currentStep) {
 		this.currentStep = currentStep;
+	}
+
+	public String getCurrentTurnId() {
+		return currentTurnId;
+	}
+
+	public void setCurrentTurnId(String currentTurnId) {
+		this.currentTurnId = currentTurnId;
 	}
 
 	public String getCurrentStepName() {
