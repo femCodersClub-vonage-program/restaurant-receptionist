@@ -58,6 +58,17 @@ class VoicePersistenceIntegrationTests {
 	}
 
 	@Test
+	void persistsCurrentTurnIdOnSession() {
+		var session = VoiceCallSession.create(UUID.randomUUID().toString(), UUID.randomUUID().toString());
+		session.setCurrentTurnId(UUID.randomUUID().toString());
+
+		var saved = voiceCallSessionRepository.saveAndFlush(session);
+		var retrieved = voiceCallSessionRepository.findById(saved.getId()).orElseThrow();
+
+		assertThat(retrieved.getCurrentTurnId()).isEqualTo(session.getCurrentTurnId());
+	}
+
+	@Test
 	void persistsAbandonedSession() {
 		var now = Instant.parse("2027-05-14T13:30:00Z");
 		var session = VoiceCallSession.create(UUID.randomUUID().toString(), UUID.randomUUID().toString());

@@ -73,7 +73,7 @@ class VoiceReservationDraftPersistenceIntegrationTests {
 		draft.setCorrectionRoundsUsed(1);
 		draft.setAlternativeDatesUsed(2);
 		draft.setStepAttempts(3);
-		draft.setConsecutiveTechnicalFailures(4);
+		draft.setConsecutiveTechnicalFailures(2);
 
 		var saved = voiceReservationDraftRepository.saveAndFlush(draft);
 		var retrieved = voiceReservationDraftRepository.findById(saved.getId()).orElseThrow();
@@ -90,7 +90,7 @@ class VoiceReservationDraftPersistenceIntegrationTests {
 		assertThat(retrieved.getCorrectionRoundsUsed()).isEqualTo(1);
 		assertThat(retrieved.getAlternativeDatesUsed()).isEqualTo(2);
 		assertThat(retrieved.getStepAttempts()).isEqualTo(3);
-		assertThat(retrieved.getConsecutiveTechnicalFailures()).isEqualTo(4);
+		assertThat(retrieved.getConsecutiveTechnicalFailures()).isEqualTo(2);
 		assertThat(retrieved.getCreatedAt()).isNotNull();
 		assertThat(retrieved.getUpdatedAt()).isNotNull();
 	}
