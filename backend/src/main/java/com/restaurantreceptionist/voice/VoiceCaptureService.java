@@ -1,5 +1,6 @@
 package com.restaurantreceptionist.voice;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
@@ -15,10 +16,6 @@ public class VoiceCaptureService {
 
 	private static final String TERMINAL_MESSAGE =
 		"Lo sentimos, no hemos podido procesar su solicitud. Por favor, vuelva a llamar.";
-
-	// TODO(#37): hand off to ReservationConfirmationFlow.startConfirmation / startAlternative.
-	private static final String HANDOFF_PENDING =
-		"Gracias. La confirmación de su reserva se completará en una fase posterior.";
 
 	private final GuidedCaptureFlow guidedCaptureFlow;
 	private final VoiceCallSessionRepository sessionRepository;
@@ -44,9 +41,17 @@ public class VoiceCaptureService {
 			return terminalNcco();
 		}
 		if (session.getCurrentStep() == CurrentStep.INITIAL_GREETING) {
-			return emit(session, guidedCaptureFlow.resumeCapture(session, CapturePurpose.INITIAL));
+			List<NccoAction> prompt = emit(session, guidedCaptureFlow.resumeCapture(session, CapturePurpose.INITIAL));
+			return withGreeting(prompt);
 		}
-		return nccoBuilder.prompt(session.getCurrentStep().getPrompt(), session.getCurrentTurnId());
+		return nccoBuilder.prompt(session.getCurrentStepPrompt(), session.getCurrentTurnId());
+	}
+
+	private List<NccoAction> withGreeting(List<NccoAction> prompt) {
+		List<NccoAction> ncco = new ArrayList<>(prompt.size() + 1);
+		ncco.add(nccoBuilder.greeting());
+		ncco.addAll(prompt);
+		return ncco;
 	}
 
 	@Transactional
@@ -84,8 +89,9 @@ public class VoiceCaptureService {
 				voiceCallSessionService.endWithoutReservation(session);
 				yield nccoBuilder.terminal(text);
 			}
-			case CaptureResult.SummaryReady ignored -> nccoBuilder.terminal(HANDOFF_PENDING);
-			case CaptureResult.CapacityShortage ignored -> nccoBuilder.terminal(HANDOFF_PENDING);
+			// TODO(#37): hand off to ReservationConfirmationFlow.startConfirmation / startAlternative.
+			case CaptureResult.SummaryReady ignored -> terminalNcco();
+			case CaptureResult.CapacityShortage ignored -> terminalNcco();
 		};
 	}
 }

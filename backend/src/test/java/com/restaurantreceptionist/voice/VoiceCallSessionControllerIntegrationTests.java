@@ -43,7 +43,8 @@ class VoiceCallSessionControllerIntegrationTests {
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$[0].action").value("talk"))
 			.andExpect(jsonPath("$[0].language").value("es-ES"))
-			.andExpect(jsonPath("$[1].action").value("input"));
+			.andExpect(jsonPath("$[1].action").value("talk"))
+			.andExpect(jsonPath("$[2].action").value("input"));
 
 		var session = repository.findByUuid(uuid).orElseThrow();
 		assertThat(session.getState()).isEqualTo(CallState.ACTIVE);

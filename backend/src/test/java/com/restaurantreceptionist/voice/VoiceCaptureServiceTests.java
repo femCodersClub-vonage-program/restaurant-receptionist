@@ -55,9 +55,11 @@ class VoiceCaptureServiceTests {
 
 		List<NccoAction> ncco = service.begin("call-leg-uuid");
 
-		assertThat(ncco).hasSize(2);
-		assertThat(ncco.get(0)).isEqualTo(new NccoAction.Talk("¿Para qué día?", "es-ES"));
-		assertThat(ncco.get(1)).isEqualTo(new NccoAction.Input(
+		assertThat(ncco).hasSize(3);
+		assertThat(ncco.get(0)).isEqualTo(new NccoAction.Talk(
+			"Le damos la bienvenida a Restaurant Receptionist. Este servicio le permite hacer una reserva por teléfono.", "es-ES"));
+		assertThat(ncco.get(1)).isEqualTo(new NccoAction.Talk("¿Para qué día?", "es-ES"));
+		assertThat(ncco.get(2)).isEqualTo(new NccoAction.Input(
 			List.of("speech"),
 			List.of(BASE_URL + "/api/webhooks/vonage/voice/input/token-1"),
 			"POST",
