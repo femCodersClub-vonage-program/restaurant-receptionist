@@ -14,6 +14,8 @@ public class NccoBuilder {
 	private static final double END_ON_SILENCE = 2.0;
 	private static final int MAX_DURATION = 60;
 	private static final String INPUT_PATH = "/api/webhooks/vonage/voice/input/";
+	private static final String GREETING =
+		"Le damos la bienvenida a Restaurant Receptionist. Este servicio le permite hacer una reserva por teléfono.";
 
 	private final String callbackBaseUrl;
 
@@ -33,5 +35,9 @@ public class NccoBuilder {
 
 	public List<NccoAction> terminal(String text) {
 		return List.of(new NccoAction.Talk(text, SPEECH_LANGUAGE));
+	}
+
+	public NccoAction greeting() {
+		return new NccoAction.Talk(GREETING, SPEECH_LANGUAGE);
 	}
 }
