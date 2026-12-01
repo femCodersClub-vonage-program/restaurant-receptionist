@@ -24,6 +24,8 @@ The MVP uses Messages API to request an SMS reservation confirmation after the r
 - The backend must record known delivery states and errors after their behaviour and webhooks have been verified.
 - A failed notification must not cancel a confirmed reservation.
 
+The #33 adapter uses Messages v1, application JWT, and the notification UUID as `client_ref`. Sending is disabled by default; configure each developer's application and sender locally as described in the [setup guide](setup.md). The approved request and outcome rules, including retry handling and SMS wording, are recorded in the [notification spec](../specs/notifications-01-persistence.spec.md#sms-request-after-confirmation). Keep SDK request logging disabled because it may expose credentials or message content.
+
 ## Inbound webhook verification
 
 See [ADR-008](adr/008-verify-signed-vonage-webhooks.md) for the verification and SDK decision.
@@ -50,6 +52,7 @@ Consumer tests can inject `StubWebhookSignatureVerifier` with a fixed result. Fo
 - The backend owns all Vonage credentials and API requests.
 - No secret, API key, private key, test number configuration, or real personal data may be committed.
 - Controlled integration or demo testing may use a consenting team member's phone number or a Vonage test number. Keep those numbers in local configuration only; never include them in repository files, logs, seed data, or public screenshots.
+- E.164-shaped phone values in automated tests are synthetic fixtures, not verified Vonage test destinations. Tests use provider doubles and must never use those values for live requests.
 - Automated tests must use test doubles or verified local test mechanisms rather than consume real credits by default.
 - Documented behaviour, tested behaviour, and unverified hypotheses must remain clearly distinguished.
 
