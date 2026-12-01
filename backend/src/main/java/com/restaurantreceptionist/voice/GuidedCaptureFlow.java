@@ -11,6 +11,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.restaurantreceptionist.availability.AvailabilityService;
 import com.restaurantreceptionist.availability.ArrivalWindows;
 import com.restaurantreceptionist.availability.PartyFitResult;
+import com.restaurantreceptionist.availability.ServiceCapacity;
 import com.restaurantreceptionist.notifications.SmsEligibility;
 import com.restaurantreceptionist.reservations.ReservationField;
 
@@ -113,9 +114,11 @@ public class GuidedCaptureFlow {
 
 	private CaptureResult applyTime(VoiceCallSession session, VoiceReservationDraft draft, String text) {
 		Optional<LocalTime> parsed = CaptureParsers.parseTime(text);
-
-		if (parsed.isEmpty() || ArrivalWindows.classify(parsed.get()).isEmpty()) {
+		if (parsed.isEmpty()) {
 			return handleFailedAttempt(draft, CurrentStep.ARRIVAL_TIME, CallerInputRetryMessage.RETRY_STEP);
+		}
+		if (ArrivalWindows.classify(parsed.get()).isEmpty()) {
+			return handleFailedAttempt(draft, CurrentStep.ARRIVAL_TIME, CallerInputRetryMessage.INVALID_ARRIVAL_TIME);
 		}
 
 		LocalTime time = parsed.get();
@@ -135,6 +138,9 @@ public class GuidedCaptureFlow {
 		Optional<Integer> parsed = CaptureParsers.parsePartySize(text);
 		if (parsed.isEmpty()) {
 			return handleFailedAttempt(draft, CurrentStep.PARTY_SIZE, CallerInputRetryMessage.RETRY_STEP);
+		}
+		if (parsed.get() < ServiceCapacity.MIN_PARTY_SIZE || parsed.get() > ServiceCapacity.GUESTS_PER_SERVICE) {
+			return handleFailedAttempt(draft, CurrentStep.PARTY_SIZE, CallerInputRetryMessage.INVALID_PARTY_SIZE);
 		}
 		PartyFitResult fit = availabilityService.checkPartyFit(
 			draft.getReservationDate(), draft.getArrivalTime(), parsed.get());

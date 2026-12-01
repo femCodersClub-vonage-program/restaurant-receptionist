@@ -246,6 +246,21 @@ class GuidedCaptureFlowTests {
 	}
 
 	@Test
+	void outOfWindowTimeExplainsValidWindowsAndConsumesAnAttempt() {
+		var session = atStep(CurrentStep.ARRIVAL_TIME);
+		var draft = VoiceReservationDraft.create(SESSION_ID);
+		draft.setReservationDate(LocalDate.parse("2027-05-15"));
+		when(draftRepository.findBySessionId(any())).thenReturn(Optional.of(draft));
+
+		var result = flow.captureField(session, new CallerInput.Speech("17:00"));
+
+		assertThat(result).isInstanceOf(CaptureResult.Prompt.class);
+		assertThat(((CaptureResult.Prompt) result).text()).startsWith(CallerInputRetryMessage.INVALID_ARRIVAL_TIME.text());
+		assertThat(draft.getArrivalTime()).isNull();
+		assertThat(draft.getStepAttempts()).isEqualTo(1);
+	}
+
+	@Test
 	void partySizeThatFitsAdvancesToFirstName() {
 		var session = atStep(CurrentStep.PARTY_SIZE);
 		var draft = VoiceReservationDraft.create(SESSION_ID);
@@ -276,6 +291,22 @@ class GuidedCaptureFlowTests {
 
 		assertThat(result).isEqualTo(new CaptureResult.CapacityShortage());
 		assertThat(draft.getPartySize()).isEqualTo((short) 10);
+	}
+
+	@Test
+	void outOfRangePartySizeExplainsLimitAndConsumesAnAttempt() {
+		var session = atStep(CurrentStep.PARTY_SIZE);
+		var draft = VoiceReservationDraft.create(SESSION_ID);
+		draft.setReservationDate(LocalDate.parse("2027-05-15"));
+		draft.setArrivalTime(LocalTime.parse("21:00"));
+		when(draftRepository.findBySessionId(any())).thenReturn(Optional.of(draft));
+
+		var result = flow.captureField(session, new CallerInput.Speech("31"));
+
+		assertThat(result).isInstanceOf(CaptureResult.Prompt.class);
+		assertThat(((CaptureResult.Prompt) result).text()).startsWith(CallerInputRetryMessage.INVALID_PARTY_SIZE.text());
+		assertThat(draft.getStepAttempts()).isEqualTo(1);
+		assertThat(draft.getPartySize()).isNull();
 	}
 
 	@Test
