@@ -24,6 +24,9 @@ import jakarta.persistence.Table;
 @Table(name = "voice_reservation_drafts")
 public class VoiceReservationDraft {
 
+	public static final int MAX_STEP_ATTEMPTS = 3;
+	public static final int MAX_TECH_FAILURES = 2;
+
 	@Id
 	@GeneratedValue(strategy = GenerationType.UUID)
 	private UUID id;
@@ -91,26 +94,27 @@ public class VoiceReservationDraft {
 		return new VoiceReservationDraft(sessionId);
 	}
 
-	public void positionAt (CapturePurpose purpose){
-		if (purpose == null) throw new IllegalArgumentException("Can not resume capture because current purpose is null");
+	public void resumeCaptureFor(CapturePurpose purpose){
+		if (purpose == null) throw new IllegalArgumentException("Can not set new position because current purpose is null.");
 		this.capturePurpose = purpose;
-		setStepAttempts(0);
-		setConsecutiveTechnicalFailures(0);
-	}
-
-	public void clearAttemptsAndFailures(){
-		setStepAttempts(0);
-		setConsecutiveTechnicalFailures(0);
+		clearAttemptsAndFailures();
 	}
 
 	public void incrementTechnicalFailures(){
-		if (consecutiveTechnicalFailures >= 2) throw new IllegalArgumentException("consecutiveTechnicalFailures can not be incremented because its value is equal or greater 2");
-		this.consecutiveTechnicalFailures++;
+		if (consecutiveTechnicalFailures < MAX_TECH_FAILURES) {
+			this.consecutiveTechnicalFailures++;
+		}
 	}
 
-	public void incrementStepAttempts(){
-		if (stepAttempts >= 3) throw new IllegalArgumentException("stepAttempts can not be incremented because its value is already equal or greater than 3");
-		this.stepAttempts++;
+	public void incrementStepAttempts() {
+		if (stepAttempts < MAX_STEP_ATTEMPTS){
+			this.stepAttempts++;
+		}
+	}
+
+	public void clearAttemptsAndFailures(){
+		this.stepAttempts = 0;
+		this.consecutiveTechnicalFailures = 0;
 	}
 
 	public UUID getId() {
@@ -207,7 +211,7 @@ public class VoiceReservationDraft {
 
 	public void setStepAttempts(int stepAttempts) {
 		if (stepAttempts < 0) throw new IllegalArgumentException("stepAttempts cannot be negative");
-		if (stepAttempts > 3) throw new IllegalArgumentException("stepAttempts cannot be greater than 3");
+		if (stepAttempts > MAX_STEP_ATTEMPTS) throw new IllegalArgumentException("stepAttempts cannot be greater than 3");
 		this.stepAttempts = stepAttempts;
 	}
 
@@ -225,8 +229,16 @@ public class VoiceReservationDraft {
 
 	public void setConsecutiveTechnicalFailures(int consecutiveTechnicalFailures) {
 		if (consecutiveTechnicalFailures < 0) throw new IllegalArgumentException("consecutiveTechnicalFailures cannot be negative");
-		if (consecutiveTechnicalFailures > 2) throw new IllegalArgumentException("consecutiveTechnicalFailures cannot be greater than 2");
+		if (consecutiveTechnicalFailures > MAX_TECH_FAILURES) throw new IllegalArgumentException("consecutiveTechnicalFailures cannot be greater than 2");
 		this.consecutiveTechnicalFailures = consecutiveTechnicalFailures;
+	}
+
+	public boolean isStepAttemptsAtMax(){
+		return this.stepAttempts >= MAX_STEP_ATTEMPTS;
+	}
+
+	public boolean isTechnicalFailureAtMax(){
+		return this.consecutiveTechnicalFailures >= MAX_TECH_FAILURES;
 	}
 
 	public Instant getCreatedAt() {
