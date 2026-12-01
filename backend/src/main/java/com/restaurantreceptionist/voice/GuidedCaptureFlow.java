@@ -91,6 +91,28 @@ public class GuidedCaptureFlow {
 		return new CaptureResult.Prompt(nextStep.getPrompt());
 	}
 
+	private CaptureResult revalidateAfterDateOrTimeChange(VoiceCallSession session, VoiceReservationDraft draft, CurrentStep nextStep) {
+		LocalDate date = draft.getReservationDate();
+		LocalTime time = draft.getArrivalTime();
+
+		if (draft.reservationForTodayAtPastHour(clock)) {
+			session.setCurrentStep(CurrentStep.ARRIVAL_TIME);
+			return new CaptureResult.Prompt(
+				CallerInputRetryMessage.RETRY_TODAY_PAST_HOUR.text() + " " + CurrentStep.ARRIVAL_TIME.getPrompt());
+		}
+
+		Short partySize = draft.getPartySize();
+
+		if (draft.hasDateTimeAndPartySize()) {
+			PartyFitResult fit = availabilityService.checkPartyFit(date, time, partySize.intValue());
+			if (fit instanceof PartyFitResult.InsufficientCapacity) {
+				return new CaptureResult.CapacityShortage();
+			}
+		}
+
+		return afterSuccessfulCapture(session, draft, nextStep);
+	}
+
 	private CaptureResult handleSpeech(VoiceCallSession session, VoiceReservationDraft draft, CurrentStep step, String text) {
 		return switch (step) {
 			case RESERVATION_DATE -> applyDate(session, draft, text);
@@ -116,7 +138,7 @@ public class GuidedCaptureFlow {
 		}
 		draft.setReservationDate(parsed.get());
 		draft.clearAttemptsAndFailures();
-		return afterSuccessfulCapture(session, draft, CurrentStep.ARRIVAL_TIME);
+		return revalidateAfterDateOrTimeChange(session, draft, CurrentStep.ARRIVAL_TIME);
 	}
 
 	private CaptureResult applyTime(VoiceCallSession session, VoiceReservationDraft draft, String text) {
@@ -137,7 +159,7 @@ public class GuidedCaptureFlow {
 
 		draft.setArrivalTime(time);
 		draft.clearAttemptsAndFailures();
-		return afterSuccessfulCapture(session, draft, CurrentStep.PARTY_SIZE);
+		return revalidateAfterDateOrTimeChange(session, draft, CurrentStep.PARTY_SIZE);
 	}
 
 	private CaptureResult applyPartySize(VoiceCallSession session, VoiceReservationDraft draft, String text) {
