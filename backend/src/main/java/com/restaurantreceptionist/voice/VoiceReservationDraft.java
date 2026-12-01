@@ -237,10 +237,6 @@ public class VoiceReservationDraft {
 		return this.stepAttempts >= MAX_STEP_ATTEMPTS;
 	}
 
-	public boolean isTechnicalFailureAtMax(){
-		return this.consecutiveTechnicalFailures >= MAX_TECH_FAILURES;
-	}
-
 	public Instant getCreatedAt() {
 		return createdAt;
 	}
