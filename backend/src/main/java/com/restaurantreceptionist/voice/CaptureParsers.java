@@ -74,8 +74,7 @@ public final class CaptureParsers {
 	}
 
 	public static Optional<Integer> parsePartySize(String text) {
-		return SpanishNumberWords.parse(text)
-			.filter(size -> size >= 1 && size <= 30);
+		return SpanishNumberWords.parse(text);
 	}
 
 	public static boolean isName(String text) {

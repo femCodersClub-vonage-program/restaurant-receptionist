@@ -83,10 +83,15 @@ class CaptureParsersTests {
 	}
 
 	@Test
-	void rejectsOutOfRangeOrUnknownPartySizes() {
-		assertThat(CaptureParsers.parsePartySize("0")).isEmpty();
-		assertThat(CaptureParsers.parsePartySize("31")).isEmpty();
-		assertThat(CaptureParsers.parsePartySize("treinta y uno")).isEmpty();
+	void parsesOutOfRangePartySizes() {
+		assertThat(CaptureParsers.parsePartySize("0")).contains(0);
+		assertThat(CaptureParsers.parsePartySize("31")).contains(31);
+		assertThat(CaptureParsers.parsePartySize("treinta y uno")).contains(31);
+	}
+
+	@Test
+	void rejectsUnparseablePartySizes() {
+		assertThat(CaptureParsers.parsePartySize("basura")).isEmpty();
 		assertThat(CaptureParsers.parsePartySize(null)).isEmpty();
 	}
 
