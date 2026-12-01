@@ -105,6 +105,16 @@ public class VoiceCallSession {
 		return true;
 	}
 
+	public boolean markEndedWithoutReservation(Instant now) {
+		Objects.requireNonNull(now, "now must not be null");
+		if (state != CallState.ACTIVE) {
+			return false;
+		}
+		this.state = CallState.ENDED_WITHOUT_RESERVATION;
+		this.terminalAt = now;
+		return true;
+	}
+
 	public boolean isActive() {
 		return this.state == CallState.ACTIVE;
 	}
@@ -127,6 +137,10 @@ public class VoiceCallSession {
 
 	public CurrentStep getCurrentStep() {
 		return currentStep;
+	}
+
+	public String getCurrentStepPrompt(){
+		return currentStep.getPrompt();
 	}
 
 	public void setCurrentStep(CurrentStep currentStep) {
