@@ -1,0 +1,355 @@
+package com.restaurantreceptionist.voice;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.util.Optional;
+import java.util.UUID;
+
+import com.restaurantreceptionist.availability.AvailabilityService;
+import com.restaurantreceptionist.availability.CapacitySummary;
+import com.restaurantreceptionist.availability.PartyFitResult;
+import com.restaurantreceptionist.config.ClockConfiguration;
+import com.restaurantreceptionist.notifications.SmsEligibility;
+import com.restaurantreceptionist.reservations.DiningSession;
+import com.restaurantreceptionist.reservations.ReservationField;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
+
+@ExtendWith(MockitoExtension.class)
+class GuidedCaptureFlowTests {
+
+	private static final Instant NOW = Instant.parse("2027-05-14T13:30:00Z");
+
+	private static final Clock CLOCK = Clock.fixed(NOW, ClockConfiguration.RESTAURANT_ZONE);
+
+	private static final UUID SESSION_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
+
+	@Mock
+	private VoiceReservationDraftRepository draftRepository;
+
+	@Mock
+	private AvailabilityService availabilityService;
+
+	private GuidedCaptureFlow flow;
+
+	@BeforeEach
+	void setUp() {
+		flow = new GuidedCaptureFlow(draftRepository, availabilityService, CLOCK);
+	}
+
+	@Test
+	void resumeCaptureInitialPromptsDateAndResetsCounters() {
+		var session = newSession();
+		var draft = VoiceReservationDraft.create(SESSION_ID);
+		draft.setStepAttempts(2);
+		when(draftRepository.findBySessionId(any())).thenReturn(Optional.of(draft));
+
+		var result = flow.resumeCapture(session, CapturePurpose.INITIAL);
+
+		assertThat(result).isInstanceOf(CaptureResult.Prompt.class);
+		assertThat(session.getCurrentStep()).isEqualTo(CurrentStep.RESERVATION_DATE);
+		assertThat(draft.getCapturePurpose()).isEqualTo(CapturePurpose.INITIAL);
+		assertThat(draft.getStepAttempts()).isZero();
+	}
+
+	@Test
+	void resumeCaptureAlternativeTimePositionsArrivalTime() {
+		var session = newSession();
+		var draft = VoiceReservationDraft.create(SESSION_ID);
+		when(draftRepository.findBySessionId(any())).thenReturn(Optional.of(draft));
+
+		flow.resumeCapture(session, CapturePurpose.ALTERNATIVE_TIME);
+
+		assertThat(session.getCurrentStep()).isEqualTo(CurrentStep.ARRIVAL_TIME);
+	}
+
+	@Test
+	void resumeCaptureCorrectionHasNoStartingStep() {
+		var session = newSession();
+
+		assertThatThrownBy(() -> flow.resumeCapture(session, CapturePurpose.CORRECTION))
+			.isInstanceOf(IllegalArgumentException.class);
+	}
+
+	@Test
+	void resumeCorrectionPositionsAtTargetField() {
+		var session = newSession();
+		var draft = VoiceReservationDraft.create(SESSION_ID);
+		when(draftRepository.findBySessionId(any())).thenReturn(Optional.of(draft));
+
+		var result = flow.resumeCorrection(session, ReservationField.ARRIVAL_TIME);
+
+		assertThat(result).isInstanceOf(CaptureResult.Prompt.class);
+		assertThat(session.getCurrentStep()).isEqualTo(CurrentStep.ARRIVAL_TIME);
+		assertThat(draft.getCapturePurpose()).isEqualTo(CapturePurpose.CORRECTION);
+		assertThat(draft.getStepAttempts()).isZero();
+	}
+
+	@Test
+	void resumeCorrectionWithoutDraftThrows() {
+		var session = newSession();
+		when(draftRepository.findBySessionId(any())).thenReturn(Optional.empty());
+
+		assertThatThrownBy(() -> flow.resumeCorrection(session, ReservationField.ARRIVAL_TIME))
+			.isInstanceOf(IllegalStateException.class);
+	}
+
+	@Test
+	void resumeCaptureInitialCreatesDraftWhenAbsent() {
+		var session = newSession();
+		when(draftRepository.findBySessionId(any())).thenReturn(Optional.empty());
+		when(draftRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+		var result = flow.resumeCapture(session, CapturePurpose.INITIAL);
+
+		assertThat(result).isInstanceOf(CaptureResult.Prompt.class);
+		assertThat(session.getCurrentStep()).isEqualTo(CurrentStep.RESERVATION_DATE);
+		verify(draftRepository).save(any(VoiceReservationDraft.class));
+	}
+
+	@Test
+	void resumeCaptureAlternativeTimeWithoutDraftThrows() {
+		var session = newSession();
+		when(draftRepository.findBySessionId(any())).thenReturn(Optional.empty());
+
+		assertThatThrownBy(() -> flow.resumeCapture(session, CapturePurpose.ALTERNATIVE_TIME))
+			.isInstanceOf(IllegalStateException.class);
+	}
+
+	@Test
+	void captureFieldWithoutDraftThrows() {
+		var session = atStep(CurrentStep.RESERVATION_DATE);
+		when(draftRepository.findBySessionId(any())).thenReturn(Optional.empty());
+
+		assertThatThrownBy(() -> flow.captureField(session, new CallerInput.Speech("mañana")))
+			.isInstanceOf(IllegalStateException.class);
+	}
+
+	@Test
+	void providerErrorRepeatsStepOnFirstFailure() {
+		var session = atStep(CurrentStep.RESERVATION_DATE);
+		var draft = VoiceReservationDraft.create(SESSION_ID);
+		when(draftRepository.findBySessionId(any())).thenReturn(Optional.of(draft));
+
+		var result = flow.captureField(session, new CallerInput.ProviderError());
+
+		assertThat(result).isEqualTo(new CaptureResult.Prompt(VoiceFailureMessage.RETRY_STEP.text()));
+		assertThat(draft.getConsecutiveTechnicalFailures()).isEqualTo(1);
+		assertThat(draft.getStepAttempts()).isZero();
+	}
+
+	@Test
+	void providerErrorEndsCallOnSecondConsecutiveFailure() {
+		var session = atStep(CurrentStep.RESERVATION_DATE);
+		var draft = VoiceReservationDraft.create(SESSION_ID);
+		draft.setConsecutiveTechnicalFailures(1);
+		when(draftRepository.findBySessionId(any())).thenReturn(Optional.of(draft));
+
+		var result = flow.captureField(session, new CallerInput.ProviderError());
+
+		assertThat(result).isEqualTo(new CaptureResult.EndedWithoutReservation(VoiceFailureMessage.END_CALL.text()));
+		assertThat(draft.getConsecutiveTechnicalFailures()).isEqualTo(2);
+	}
+
+	@Test
+	void noInputConsumesAnAttempt() {
+		var session = atStep(CurrentStep.RESERVATION_DATE);
+		var draft = VoiceReservationDraft.create(SESSION_ID);
+		when(draftRepository.findBySessionId(any())).thenReturn(Optional.of(draft));
+
+		var result = flow.captureField(session, new CallerInput.NoInput());
+
+		assertThat(result).isInstanceOf(CaptureResult.Prompt.class);
+		assertThat(draft.getStepAttempts()).isEqualTo(1);
+	}
+
+	@Test
+	void thirdFailedAttemptEndsTheCall() {
+		var session = atStep(CurrentStep.RESERVATION_DATE);
+		var draft = VoiceReservationDraft.create(SESSION_ID);
+		draft.setStepAttempts(2);
+		when(draftRepository.findBySessionId(any())).thenReturn(Optional.of(draft));
+
+		var result = flow.captureField(session, new CallerInput.NoInput());
+
+		assertThat(result).isEqualTo(new CaptureResult.EndedWithoutReservation(VoiceFailureMessage.END_CALL.text()));
+		assertThat(draft.getStepAttempts()).isEqualTo(3);
+	}
+
+	@Test
+	void invalidDateConsumesAnAttempt() {
+		var session = atStep(CurrentStep.RESERVATION_DATE);
+		var draft = VoiceReservationDraft.create(SESSION_ID);
+		when(draftRepository.findBySessionId(any())).thenReturn(Optional.of(draft));
+
+		var result = flow.captureField(session, new CallerInput.Speech("2020-01-01"));
+
+		assertThat(result).isInstanceOf(CaptureResult.Prompt.class);
+		assertThat(draft.getStepAttempts()).isEqualTo(1);
+		assertThat(draft.getReservationDate()).isNull();
+	}
+
+	@Test
+	void validDateAdvancesToArrivalTime() {
+		var session = atStep(CurrentStep.RESERVATION_DATE);
+		var draft = VoiceReservationDraft.create(SESSION_ID);
+		when(draftRepository.findBySessionId(any())).thenReturn(Optional.of(draft));
+
+		var result = flow.captureField(session, new CallerInput.Speech("mañana"));
+
+		assertThat(result).isInstanceOf(CaptureResult.Prompt.class);
+		assertThat(draft.getReservationDate()).isEqualTo(LocalDate.parse("2027-05-15"));
+		assertThat(session.getCurrentStep()).isEqualTo(CurrentStep.ARRIVAL_TIME);
+		assertThat(draft.getStepAttempts()).isZero();
+	}
+
+	@Test
+	void validTimeAdvancesToPartySize() {
+		var session = atStep(CurrentStep.ARRIVAL_TIME);
+		var draft = VoiceReservationDraft.create(SESSION_ID);
+		draft.setReservationDate(LocalDate.parse("2027-05-15"));
+		when(draftRepository.findBySessionId(any())).thenReturn(Optional.of(draft));
+
+		var result = flow.captureField(session, new CallerInput.Speech("21:00"));
+
+		assertThat(result).isInstanceOf(CaptureResult.Prompt.class);
+		assertThat(draft.getArrivalTime()).isEqualTo(LocalTime.parse("21:00"));
+		assertThat(session.getCurrentStep()).isEqualTo(CurrentStep.PARTY_SIZE);
+	}
+
+	@Test
+	void sameDayTimeAlreadyPassedIsInvalid() {
+		var session = atStep(CurrentStep.ARRIVAL_TIME);
+		var draft = VoiceReservationDraft.create(SESSION_ID);
+		draft.setReservationDate(LocalDate.parse("2027-05-14"));
+		when(draftRepository.findBySessionId(any())).thenReturn(Optional.of(draft));
+
+		var result = flow.captureField(session, new CallerInput.Speech("13:00"));
+
+		assertThat(result).isInstanceOf(CaptureResult.Prompt.class);
+		assertThat(draft.getArrivalTime()).isNull();
+		assertThat(draft.getStepAttempts()).isEqualTo(1);
+	}
+
+	@Test
+	void partySizeThatFitsAdvancesToFirstName() {
+		var session = atStep(CurrentStep.PARTY_SIZE);
+		var draft = VoiceReservationDraft.create(SESSION_ID);
+		draft.setReservationDate(LocalDate.parse("2027-05-15"));
+		draft.setArrivalTime(LocalTime.parse("21:00"));
+		when(draftRepository.findBySessionId(any())).thenReturn(Optional.of(draft));
+		when(availabilityService.checkPartyFit(any(), any(), anyInt()))
+			.thenReturn(new PartyFitResult.Fits(CapacitySummary.fromOccupied(DiningSession.DINNER, 0)));
+
+		var result = flow.captureField(session, new CallerInput.Speech("cuatro"));
+
+		assertThat(result).isInstanceOf(CaptureResult.Prompt.class);
+		assertThat(draft.getPartySize()).isEqualTo((short) 4);
+		assertThat(session.getCurrentStep()).isEqualTo(CurrentStep.FIRST_NAME);
+	}
+
+	@Test
+	void partySizeWithInsufficientCapacityHandsOff() {
+		var session = atStep(CurrentStep.PARTY_SIZE);
+		var draft = VoiceReservationDraft.create(SESSION_ID);
+		draft.setReservationDate(LocalDate.parse("2027-05-15"));
+		draft.setArrivalTime(LocalTime.parse("21:00"));
+		when(draftRepository.findBySessionId(any())).thenReturn(Optional.of(draft));
+		when(availabilityService.checkPartyFit(any(), any(), anyInt()))
+			.thenReturn(new PartyFitResult.InsufficientCapacity(CapacitySummary.fromOccupied(DiningSession.DINNER, 30), 10));
+
+		var result = flow.captureField(session, new CallerInput.Speech("10"));
+
+		assertThat(result).isEqualTo(new CaptureResult.CapacityShortage());
+		assertThat(draft.getPartySize()).isEqualTo((short) 10);
+	}
+
+	@Test
+	void capturesAllFieldsAndReturnsSummaryReady() {
+		var session = newSession();
+		var draft = VoiceReservationDraft.create(SESSION_ID);
+		when(draftRepository.findBySessionId(any())).thenReturn(Optional.of(draft));
+		when(availabilityService.checkPartyFit(any(), any(), anyInt()))
+			.thenReturn(new PartyFitResult.Fits(CapacitySummary.fromOccupied(DiningSession.DINNER, 0)));
+
+		flow.resumeCapture(session, CapturePurpose.INITIAL);
+		flow.captureField(session, new CallerInput.Speech("2027-05-15"));
+		flow.captureField(session, new CallerInput.Speech("21:00"));
+		flow.captureField(session, new CallerInput.Speech("4"));
+		flow.captureField(session, new CallerInput.Speech("Inés"));
+		flow.captureField(session, new CallerInput.Speech("García"));
+		flow.captureField(session, new CallerInput.Speech("612 345 678"));
+
+		var result = flow.captureField(session, new CallerInput.Speech("sí"));
+
+		assertThat(result).isEqualTo(new CaptureResult.SummaryReady());
+		assertThat(draft.getSmsCapability()).isEqualTo(SmsEligibility.CAN_RECEIVE_SMS);
+		assertThat(draft.getReservationDate()).isEqualTo(LocalDate.parse("2027-05-15"));
+		assertThat(draft.getArrivalTime()).isEqualTo(LocalTime.parse("21:00"));
+		assertThat(draft.getPartySize()).isEqualTo((short) 4);
+		assertThat(draft.getFirstName()).isEqualTo("Inés");
+		assertThat(draft.getLastName()).isEqualTo("García");
+		assertThat(draft.getPhoneNumber()).isEqualTo("612 345 678");
+	}
+
+	@Test
+	void unknownSmsCapabilityStillCompletesCapture() {
+		var session = atStep(CurrentStep.SMS_CAPABILITY);
+		var draft = VoiceReservationDraft.create(SESSION_ID);
+		when(draftRepository.findBySessionId(any())).thenReturn(Optional.of(draft));
+
+		var result = flow.captureField(session, new CallerInput.Speech("no sé"));
+
+		assertThat(result).isEqualTo(new CaptureResult.SummaryReady());
+		assertThat(draft.getSmsCapability()).isEqualTo(SmsEligibility.UNKNOWN);
+	}
+
+	@Test
+	void weekdayPhraseClarifiesDateWithoutConsumingAnAttempt() {
+		var session = atStep(CurrentStep.RESERVATION_DATE);
+		var draft = VoiceReservationDraft.create(SESSION_ID);
+		when(draftRepository.findBySessionId(any())).thenReturn(Optional.of(draft));
+
+		var result = flow.captureField(session, new CallerInput.Speech("este lunes"));
+
+		assertThat(result).isInstanceOf(CaptureResult.Prompt.class);
+		assertThat(draft.getStepAttempts()).isZero();
+		assertThat(draft.getReservationDate()).isNull();
+	}
+
+	@Test
+	void rejectsInputOnNonCaptureStep() {
+		var session = newSession();
+		var draft = VoiceReservationDraft.create(SESSION_ID);
+		when(draftRepository.findBySessionId(any())).thenReturn(Optional.of(draft));
+
+		assertThatThrownBy(() -> flow.captureField(session, new CallerInput.Speech("hola")))
+			.isInstanceOf(IllegalStateException.class);
+	}
+
+	private static VoiceCallSession newSession() {
+		VoiceCallSession session = VoiceCallSession.create("call-leg-uuid", "conversation-uuid");
+		ReflectionTestUtils.setField(session, "id", SESSION_ID);
+		return session;
+	}
+
+	private static VoiceCallSession atStep(CurrentStep step) {
+		var session = newSession();
+		session.setCurrentStep(step);
+		return session;
+	}
+}
