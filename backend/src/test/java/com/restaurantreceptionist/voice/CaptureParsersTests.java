@@ -115,11 +115,11 @@ class CaptureParsersTests {
 
 	@Test
 	void mapsSmsCapabilityAnswers() {
-		assertThat(CaptureParsers.parseSmsCapability("sí")).isEqualTo(SmsEligibility.CAN_RECEIVE_SMS);
-		assertThat(CaptureParsers.parseSmsCapability("yes")).isEqualTo(SmsEligibility.CAN_RECEIVE_SMS);
-		assertThat(CaptureParsers.parseSmsCapability("vale")).isEqualTo(SmsEligibility.CAN_RECEIVE_SMS);
-		assertThat(CaptureParsers.parseSmsCapability("no")).isEqualTo(SmsEligibility.CANNOT_RECEIVE_SMS);
-		assertThat(CaptureParsers.parseSmsCapability("no sé")).isEqualTo(SmsEligibility.UNKNOWN);
-		assertThat(CaptureParsers.parseSmsCapability(null)).isEqualTo(SmsEligibility.UNKNOWN);
+		assertThat(CaptureParsers.parseSmsCapability("sí")).contains(SmsEligibility.CAN_RECEIVE_SMS);
+		assertThat(CaptureParsers.parseSmsCapability("yes")).contains(SmsEligibility.CAN_RECEIVE_SMS);
+		assertThat(CaptureParsers.parseSmsCapability("vale")).contains(SmsEligibility.CAN_RECEIVE_SMS);
+		assertThat(CaptureParsers.parseSmsCapability("no")).contains(SmsEligibility.CANNOT_RECEIVE_SMS);
+		assertThat(CaptureParsers.parseSmsCapability("no sé")).contains(SmsEligibility.UNKNOWN);
+		assertThat(CaptureParsers.parseSmsCapability(null)).isEmpty();
 	}
 }
