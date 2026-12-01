@@ -84,6 +84,19 @@ docker compose down
 
 PostgreSQL applies `POSTGRES_DB`, `POSTGRES_USER`, and `POSTGRES_PASSWORD` only when it initializes an empty volume. Changing those values later does not update an existing database. Recreating the volume with `docker compose down -v` applies new initialization values, but permanently deletes all local database data; use it only when that deletion is intended.
 
+## Configure optional outbound Vonage Messages
+
+The mentor has approved the Messages v1 request, JWT authentication, and the SMS copy and formats recorded in the [notification spec](../specs/notifications-01-persistence.spec.md#sms-request-after-confirmation). Outbound SMS remains disabled by default; only enable local live sends for an authorized controlled test with your own Vonage application and sender configured:
+
+```text
+VONAGE_MESSAGES_ENABLED=false
+VONAGE_APPLICATION_ID=<your application id>
+VONAGE_PRIVATE_KEY_PATH=<local path to your private key>
+VONAGE_SMS_FROM=<sender enabled for your account>
+```
+
+Keep the private key outside the repository. Do not copy its contents into `.env`, source files, or logs. `VONAGE_APPLICATION_ID` is also used by optional webhook verification. When outbound Messages is disabled, eligible SMS requests are skipped without creating `PENDING`, a notification record, or a provider request. The app still records the distinct no-request reason when the contact cannot receive SMS or its capability is unknown. Automated tests use doubles and do not send SMS.
+
 ## Run the backend locally
 
 Docker Compose reads `.env` automatically. A Spring Boot process started directly from a shell or terminal does not, so load the variables into the current shell/terminal session first:
