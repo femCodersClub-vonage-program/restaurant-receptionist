@@ -104,10 +104,12 @@ public class VoiceReservationDraft {
 	}
 
 	public void incrementTechnicalFailures(){
+		if (consecutiveTechnicalFailures >= 2) throw new IllegalArgumentException("consecutiveTechnicalFailures can not be incremented because its value is equal or greater 2");
 		this.consecutiveTechnicalFailures++;
 	}
 
 	public void incrementStepAttempts(){
+		if (stepAttempts >= 3) throw new IllegalArgumentException("stepAttempts can not be incremented because its value is already equal or greater than 3");
 		this.stepAttempts++;
 	}
 
@@ -204,7 +206,7 @@ public class VoiceReservationDraft {
 	}
 
 	public void setStepAttempts(int stepAttempts) {
-		if (stepAttempts < 0) throw new IllegalArgumentException("stepAttempts cannot be null");
+		if (stepAttempts < 0) throw new IllegalArgumentException("stepAttempts cannot be negative");
 		if (stepAttempts > 3) throw new IllegalArgumentException("stepAttempts cannot be greater than 3");
 		this.stepAttempts = stepAttempts;
 	}
@@ -222,8 +224,8 @@ public class VoiceReservationDraft {
 	}
 
 	public void setConsecutiveTechnicalFailures(int consecutiveTechnicalFailures) {
-		if (stepAttempts < 0) throw new IllegalArgumentException("consecutiveTechnicalFailures cannot be null");
-		if (stepAttempts > 2) throw new IllegalArgumentException("consecutiveTechnicalFailures cannot be greater than 2");
+		if (consecutiveTechnicalFailures < 0) throw new IllegalArgumentException("consecutiveTechnicalFailures cannot be negative");
+		if (consecutiveTechnicalFailures > 2) throw new IllegalArgumentException("consecutiveTechnicalFailures cannot be greater than 2");
 		this.consecutiveTechnicalFailures = consecutiveTechnicalFailures;
 	}
 

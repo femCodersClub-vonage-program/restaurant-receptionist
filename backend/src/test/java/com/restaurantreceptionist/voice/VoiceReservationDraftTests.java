@@ -56,7 +56,7 @@ class VoiceReservationDraftTests {
 		draft.setCorrectionRoundsUsed(1);
 		draft.setAlternativeDatesUsed(2);
 		draft.setStepAttempts(3);
-		draft.setConsecutiveTechnicalFailures(4);
+		draft.setConsecutiveTechnicalFailures(2);
 
 		assertThat(draft.getFirstName()).isEqualTo("Inés");
 		assertThat(draft.getLastName()).isEqualTo("García");
@@ -70,6 +70,6 @@ class VoiceReservationDraftTests {
 		assertThat(draft.getCorrectionRoundsUsed()).isEqualTo(1);
 		assertThat(draft.getAlternativeDatesUsed()).isEqualTo(2);
 		assertThat(draft.getStepAttempts()).isEqualTo(3);
-		assertThat(draft.getConsecutiveTechnicalFailures()).isEqualTo(4);
+		assertThat(draft.getConsecutiveTechnicalFailures()).isEqualTo(2);
 	}
 }
