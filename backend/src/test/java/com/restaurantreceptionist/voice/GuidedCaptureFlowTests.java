@@ -471,6 +471,62 @@ class GuidedCaptureFlowTests {
 		assertThat(draft.getSmsCapability()).isEqualTo(SmsEligibility.CANNOT_RECEIVE_SMS);
 	}
 
+	@Test
+	void correctingDateRechecksCapacityAndHandsOffOnShortage() {
+		var session = atStep(CurrentStep.RESERVATION_DATE);
+		var draft = VoiceReservationDraft.create(SESSION_ID);
+		draft.setCapturePurpose(CapturePurpose.CORRECTION);
+		draft.setReservationDate(LocalDate.parse("2027-05-15"));
+		draft.setArrivalTime(LocalTime.parse("21:00"));
+		draft.setPartySize((short) 10);
+		when(draftRepository.findBySessionId(any())).thenReturn(Optional.of(draft));
+		when(availabilityService.checkPartyFit(any(), any(), anyInt()))
+			.thenReturn(new PartyFitResult.InsufficientCapacity(
+				CapacitySummary.fromOccupied(DiningSession.DINNER, 25), 10));
+
+		var result = flow.captureField(session, new CallerInput.Speech("2027-05-16"));
+
+		assertThat(result).isEqualTo(new CaptureResult.CapacityShortage());
+		assertThat(draft.getReservationDate()).isEqualTo(LocalDate.parse("2027-05-16"));
+	}
+
+	@Test
+	void correctingTimeRechecksCapacityAndHandsOffOnShortage() {
+		var session = atStep(CurrentStep.ARRIVAL_TIME);
+		var draft = VoiceReservationDraft.create(SESSION_ID);
+		draft.setCapturePurpose(CapturePurpose.CORRECTION);
+		draft.setReservationDate(LocalDate.parse("2027-05-15"));
+		draft.setArrivalTime(LocalTime.parse("21:00"));
+		draft.setPartySize((short) 10);
+		when(draftRepository.findBySessionId(any())).thenReturn(Optional.of(draft));
+		when(availabilityService.checkPartyFit(any(), any(), anyInt()))
+			.thenReturn(new PartyFitResult.InsufficientCapacity(
+				CapacitySummary.fromOccupied(DiningSession.LUNCH, 28), 10));
+
+		var result = flow.captureField(session, new CallerInput.Speech("14:00"));
+
+		assertThat(result).isEqualTo(new CaptureResult.CapacityShortage());
+		assertThat(draft.getArrivalTime()).isEqualTo(LocalTime.parse("14:00"));
+	}
+
+	@Test
+	void correctingDateToTodayRejectsPassedTime() {
+		var session = atStep(CurrentStep.RESERVATION_DATE);
+		var draft = VoiceReservationDraft.create(SESSION_ID);
+		draft.setCapturePurpose(CapturePurpose.CORRECTION);
+		draft.setReservationDate(LocalDate.parse("2027-05-15"));
+		draft.setArrivalTime(LocalTime.parse("13:00"));
+		draft.setPartySize((short) 4);
+		when(draftRepository.findBySessionId(any())).thenReturn(Optional.of(draft));
+
+		var result = flow.captureField(session, new CallerInput.Speech("hoy"));
+
+		assertThat(result).isEqualTo(new CaptureResult.Prompt(
+			CallerInputRetryMessage.RETRY_TODAY_PAST_HOUR.text() + " " + CurrentStep.ARRIVAL_TIME.getPrompt()));
+		assertThat(draft.getReservationDate()).isEqualTo(LocalDate.parse("2027-05-14"));
+		assertThat(session.getCurrentStep()).isEqualTo(CurrentStep.ARRIVAL_TIME);
+	}
+
 	private static VoiceCallSession newSession() {
 		VoiceCallSession session = VoiceCallSession.create("call-leg-uuid", "conversation-uuid");
 		ReflectionTestUtils.setField(session, "id", SESSION_ID);
