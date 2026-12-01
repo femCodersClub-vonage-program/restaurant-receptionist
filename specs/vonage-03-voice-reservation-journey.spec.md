@@ -31,7 +31,7 @@ The delivery map distinguishes prerequisites for starting each slice from integr
 
 - [ ] Handle the approved incoming-call journey using verified Voice API contracts.
 - [ ] Capture first and last name, a caller-confirmed Spanish contact number and its SMS eligibility, reservation date, arrival time, and party size through guided prompts. Ask for the contact number even when caller ID is present.
-- [ ] Interpret "today" and "tomorrow" using `Europe/Madrid`; request a concrete, unambiguous date for other expressions, asking for the year if necessary. Accept today or a future date without a maximum booking horizon and read back the full interpreted date.
+- [ ] Interpret "today" and "tomorrow" using `Europe/Madrid`; request a concrete, unambiguous date for other expressions, asking for the year if necessary. Treat weekday expressions such as "next Friday" as invalid input. Accept today or a future date without a maximum booking horizon and read back the full interpreted date.
 - [ ] Validate date, time, service, and capacity using the shared backend rules; do not make the Voice channel a second source of truth.
 - [ ] Allow one initial question and up to two retries per field. Permit at most two successful one-field correction rounds after the initial summary, each followed by revalidation and another summary; end without persistence on a third correction request.
 - [ ] Offer the other service on the same date when the requested service cannot fit the party; allow at most two caller-proposed alternative dates after the initial date. A same-date service offer does not consume an alternative date.
