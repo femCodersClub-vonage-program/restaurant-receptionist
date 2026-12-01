@@ -32,7 +32,7 @@ public class OfferAnswerTests {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = {"valie", "sí, pero más tarde", "no sé", "", "   "})
+	@ValueSource(strings = {"vale", "sí, pero más tarde", "no sé", "", "   "})
 	void unapprovedPartialOrBlankAnswersAreNotUnderstood(String speech) {
 		assertThat(OfferAnswer.classify(speech)).isEqualTo(OfferAnswer.NOT_UNDERSTOOD);
 	}
