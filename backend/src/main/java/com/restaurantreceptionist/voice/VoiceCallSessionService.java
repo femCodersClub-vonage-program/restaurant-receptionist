@@ -54,8 +54,12 @@ public class VoiceCallSessionService {
 	@Transactional
 	public void endWithoutReservation(VoiceCallSession session) {
 		if (session.markEndedWithoutReservation(Instant.now(clock))) {
-			draftRepository.deleteBySessionId(session.getId());
+			deleteDraft(session);
 		}
+	}
+
+	private void deleteDraft(VoiceCallSession session) {
+		draftRepository.deleteBySessionId(session.getId());
 	}
 
 	public CallEventResult handleEvent(CallEvent event) {
@@ -98,9 +102,11 @@ public class VoiceCallSessionService {
 		}
 		Instant now = event.timestamp() != null ? event.timestamp() : Instant.now(clock);
 		boolean applied = call.markAbandoned(EndReason.fromDetail(event.detail()), DisconnectedBy.map(event.disconnectedBy()), now);
-		return applied
-			? new CallEventResult.Terminated(call.getState())
-			: new CallEventResult.Acknowledged();
+		if (!applied) {
+			return new CallEventResult.Acknowledged();
+		}
+		deleteDraft(call);
+		return new CallEventResult.Terminated(call.getState());
 	}
 
 	@Transactional
@@ -110,6 +116,7 @@ public class VoiceCallSessionService {
 		int expired = 0;
 		for (VoiceCallSession session : stale) {
 			if (session.markExpired(Instant.now(clock))) {
+				deleteDraft(session);
 				expired++;
 			}
 		}
@@ -177,6 +184,7 @@ public class VoiceCallSessionService {
 		if (!applied) {
 			return new CallEventResult.Acknowledged();
 		}
+		deleteDraft(call);
 		repository.flush();
 		log.info("Call session marked abandoned (uuid={}, timestamp={}, endReason={})", event.uuid(), event.timestamp(), call.getEndReason());
 		return new CallEventResult.Terminated(call.getState());

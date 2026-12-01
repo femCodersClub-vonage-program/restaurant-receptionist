@@ -65,6 +65,7 @@ class VoiceCallSessionServiceTests {
 		assertThat(expired).isEqualTo(1);
 		assertThat(stale.getState()).isEqualTo(CallState.EXPIRED);
 		assertThat(stale.getTerminalAt()).isEqualTo(NOW);
+		verify(draftRepository).deleteBySessionId(any());
 
 		ArgumentCaptor<Instant> cutoff = ArgumentCaptor.forClass(Instant.class);
 		verify(repository).findAllByStateAndUpdatedAtBefore(eq(CallState.ACTIVE), cutoff.capture());
@@ -97,6 +98,7 @@ class VoiceCallSessionServiceTests {
 
 		assertThat(session.getState()).isEqualTo(CallState.ABANDONED);
 		assertThat(session.getTerminalAt()).isEqualTo(eventTime);
+		verify(draftRepository).deleteBySessionId(any());
 	}
 
 	@Test
