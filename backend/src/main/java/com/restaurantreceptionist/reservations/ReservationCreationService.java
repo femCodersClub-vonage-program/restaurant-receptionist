@@ -43,7 +43,7 @@ public class ReservationCreationService {
 		if (invalidData.isPresent()) {
 			return invalidData.get();
 		}
-		String normalizedPhoneNumber = normalizeSpanishPhoneNumber(command.phoneNumber());
+		String normalizedPhoneNumber = SpanishPhoneNumber.normalize(command.phoneNumber()).orElse(null);
 		if (normalizedPhoneNumber == null) {
 			return new InvalidData(ReservationField.PHONE_NUMBER, Reason.INVALID_FORMAT);
 		}
@@ -119,15 +119,6 @@ public class ReservationCreationService {
 
 	private static boolean isBlank(String value) {
 		return value == null || value.isBlank();
-	}
-
-	private static String normalizeSpanishPhoneNumber(String phoneNumber) {
-		String compact = phoneNumber.strip().replace(" ", "").replace("-", "");
-		String nationalNumber = compact.startsWith("+34") ? compact.substring(3) : compact;
-		if (!nationalNumber.matches("[6-9]\\d{8}")) {
-			return null;
-		}
-		return "+34" + nationalNumber;
 	}
 
 	private static Optional<InvalidData> invalid(ReservationField field, Reason reason) {
