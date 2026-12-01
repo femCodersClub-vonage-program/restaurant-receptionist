@@ -39,14 +39,19 @@ class VoiceCallSessionServiceTests {
 
 	private static final int BATCH_SIZE = 100;
 
+	private static final String CALLBACK_BASE_URL = "http://localhost:8080";
+
 	@Mock
 	private VoiceCallSessionRepository repository;
+
+	@Mock
+	private VoiceReservationDraftRepository draftRepository;
 
 	private VoiceCallSessionService service;
 
 	@BeforeEach
 	void setUp() {
-		service = new VoiceCallSessionService(repository, CLOCK, new VoiceProperties(TIMEOUT, RETENTION, BATCH_SIZE), null);
+		service = new VoiceCallSessionService(repository, CLOCK, new VoiceProperties(TIMEOUT, RETENTION, BATCH_SIZE, CALLBACK_BASE_URL), draftRepository, null);
 	}
 
 	@Test
@@ -60,6 +65,7 @@ class VoiceCallSessionServiceTests {
 		assertThat(expired).isEqualTo(1);
 		assertThat(stale.getState()).isEqualTo(CallState.EXPIRED);
 		assertThat(stale.getTerminalAt()).isEqualTo(NOW);
+		verify(draftRepository).deleteBySessionId(any());
 
 		ArgumentCaptor<Instant> cutoff = ArgumentCaptor.forClass(Instant.class);
 		verify(repository).findAllByStateAndUpdatedAtBefore(eq(CallState.ACTIVE), cutoff.capture());
@@ -92,6 +98,7 @@ class VoiceCallSessionServiceTests {
 
 		assertThat(session.getState()).isEqualTo(CallState.ABANDONED);
 		assertThat(session.getTerminalAt()).isEqualTo(eventTime);
+		verify(draftRepository).deleteBySessionId(any());
 	}
 
 	@Test

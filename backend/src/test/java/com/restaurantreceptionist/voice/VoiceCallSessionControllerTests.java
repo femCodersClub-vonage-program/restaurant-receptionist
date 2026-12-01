@@ -7,6 +7,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.util.List;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -30,6 +32,9 @@ class VoiceCallSessionControllerTests {
 
 	@MockitoBean
 	private VoiceCallSessionService voiceCallSessionService;
+
+	@MockitoBean
+	private VoiceCaptureService voiceCaptureService;
 
 	@BeforeEach
 	void verifiedByDefault() {
@@ -72,9 +77,11 @@ class VoiceCallSessionControllerTests {
 	}
 
 	@Test
-	void answerReturnsGreetingNccoWhenVerified() throws Exception {
+	void answerReturnsFirstQuestionNccoWhenVerified() throws Exception {
 		when(voiceCallSessionService.answer("call-leg-uuid", null))
-			.thenReturn(new AnswerResult.Opened(new Ncco("talk", "Hola", "es-ES")));
+			.thenReturn(new AnswerResult.Opened(VoiceCallSession.create("call-leg-uuid", null)));
+		when(voiceCaptureService.begin("call-leg-uuid"))
+			.thenReturn(List.of(new NccoAction.Talk("Hola", "es-ES")));
 
 		mockMvc.perform(post("/api/webhooks/vonage/voice/answer")
 				.contentType(MediaType.APPLICATION_JSON)
@@ -105,14 +112,14 @@ class VoiceCallSessionControllerTests {
 	}
 
 	@Test
-	void answerReturnsInternalServerErrorOnPersistenceFailure() throws Exception {
+	void answerReturnsServiceUnavailableOnPersistenceFailure() throws Exception {
 		when(voiceCallSessionService.answer("call-leg-uuid", null))
 			.thenThrow(new DataAccessResourceFailureException("simulated persistence failure"));
 
 		mockMvc.perform(post("/api/webhooks/vonage/voice/answer")
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("{\"uuid\":\"call-leg-uuid\"}"))
-			.andExpect(status().isInternalServerError());
+			.andExpect(status().isServiceUnavailable());
 	}
 
 	@Test
@@ -123,5 +130,50 @@ class VoiceCallSessionControllerTests {
 			.andExpect(status().isBadRequest());
 
 		verifyNoInteractions(voiceCallSessionService);
+	}
+
+	@Test
+	void inputRejectsMissingSignatureWithServiceUnavailable() throws Exception {
+		when(signatureVerifier.verify(any(), any())).thenReturn(WebhookSignatureVerification.MISSING_SIGNATURE);
+
+		mockMvc.perform(post("/api/webhooks/vonage/voice/input/turn-1")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"uuid\":\"call-leg-uuid\",\"speech\":{\"results\":[{\"text\":\"mañana\",\"confidence\":0.9}]}}"))
+			.andExpect(status().isServiceUnavailable());
+
+		verifyNoInteractions(voiceCaptureService);
+	}
+
+	@Test
+	void inputMissingUuidReturnsTerminalNcco() throws Exception {
+		when(voiceCaptureService.missingUuidNcco(null, null)).thenReturn(List.of(new NccoAction.Talk("adiós", "es-ES")));
+
+		mockMvc.perform(post("/api/webhooks/vonage/voice/input/turn-1")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"speech\":{\"results\":[{\"text\":\"mañana\",\"confidence\":0.9}]}}"))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$[0].action").value("talk"));
+	}
+
+	@Test
+	void inputDelegatesParsedSpeechToCaptureService() throws Exception {
+		when(voiceCaptureService.handleInput("call-leg-uuid", "turn-1", new CallerInput.Speech("mañana")))
+			.thenReturn(List.of(new NccoAction.Talk("¿A qué hora?", "es-ES")));
+
+		mockMvc.perform(post("/api/webhooks/vonage/voice/input/turn-1")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"uuid\":\"call-leg-uuid\",\"speech\":{\"results\":[{\"text\":\"mañana\",\"confidence\":0.9}]}}"))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$[0].action").value("talk"));
+	}
+
+	@Test
+	void inputRejectsUnreadableBodyWithBadRequest() throws Exception {
+		mockMvc.perform(post("/api/webhooks/vonage/voice/input/turn-1")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("not json"))
+			.andExpect(status().isBadRequest());
+
+		verifyNoInteractions(voiceCaptureService);
 	}
 }

@@ -32,7 +32,7 @@ This document records the approved functional rules for the Restaurant Reception
 - The stored arrival time identifies the service but does not change capacity within that service.
 - A requested time outside both windows is invalid. Explain the valid windows and treat the value as an invalid input attempt for the arrival-time field.
 - The fictional restaurant uses the `Europe/Madrid` time zone. A reservation date must be today or a future date in that time zone. The MVP has no maximum booking horizon; a limit may be considered after the MVP. The same date rule applies to telephone and manual reservations and to alternative dates.
-- In the telephone flow, interpret "today" and "tomorrow" using the restaurant's local date. For other requests, obtain an unambiguous calendar date, asking for the year when needed. Ask for a concrete date rather than interpreting weekday phrases such as "next Friday". Read back the complete interpreted date before final confirmation. The feasibility of capturing these expressions by speech remains subject to #26.
+- In the telephone flow, interpret "today" and "tomorrow" using the restaurant's local date. For other requests, obtain an unambiguous calendar date, asking for the year when needed. Treat weekday phrases such as "next Friday" as invalid input rather than interpreting them. Read back the complete interpreted date before final confirmation. The feasibility of capturing these expressions by speech remains subject to #26.
 - For a reservation on the current local date, the arrival time must be strictly later than the current local time at final validation before persistence. A time that is current or already passed is invalid.
 
 ## RN-04: Confirmation and corrections
