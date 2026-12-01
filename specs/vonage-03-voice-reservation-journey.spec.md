@@ -421,5 +421,5 @@ Every publicly exposed Voice endpoint requires the signed JWT enforced by the sh
 - [x] #53 owns migration `V2`; #36 owns `V4` (drafts + `ENDED_WITHOUT_RESERVATION`) and #37 owns `V5` (`reservation_id`).
 - [ ] The #36 ↔ #37 handoff section above is agreed with #37's owner and pending final coordination before closure.
 - [ ] #37 connects the call session to the persisted reservation outcome and sets `COMPLETED`.
-- [ ] #36 includes the approved #35 follow-up: change the persistence-failure handler from `500` to `503` (the answer webhook retries on `429/503/504`, the event webhook on `429/502/503/504`), with tests and spec updates. Unexpected failures stay distinct, and retries are described as possible, not guaranteed.
+- [x] #36 includes the approved #35 follow-up: change the persistence-failure handler from `500` to `503` (the answer webhook retries on `429/503/504`, the event webhook on `429/502/503/504`), with tests and spec updates. Unexpected failures stay distinct, and retries are described as possible, not guaranteed.
 - Open questions outside #35: the exact retry/duplicate-delivery schedule. `/input` deduplication no longer depends on it: it uses the opaque per-turn token, not `timestamp` or `jti`.
