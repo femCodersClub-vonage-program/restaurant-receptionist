@@ -193,8 +193,11 @@ public class GuidedCaptureFlow {
 	}
 
 	private CaptureResult applySmsCapability(VoiceReservationDraft draft, String text) {
-		SmsEligibility eligibility = CaptureParsers.parseSmsCapability(text);
-		draft.setSmsCapability(eligibility);
+		Optional<SmsEligibility> eligibility = CaptureParsers.parseSmsCapability(text);
+		if (eligibility.isEmpty()){
+			handleFailedAttempt(draft, CurrentStep.SMS_CAPABILITY, VoiceFailureMessage.RETRY_STEP);
+		}
+		draft.setSmsCapability(eligibility.get());
 		draft.clearAttemptsAndFailures();
 		return new CaptureResult.SummaryReady();
 	}
