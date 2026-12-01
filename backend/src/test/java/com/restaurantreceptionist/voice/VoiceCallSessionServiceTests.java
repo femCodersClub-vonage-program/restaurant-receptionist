@@ -44,11 +44,14 @@ class VoiceCallSessionServiceTests {
 	@Mock
 	private VoiceCallSessionRepository repository;
 
+	@Mock
+	private VoiceReservationDraftRepository draftRepository;
+
 	private VoiceCallSessionService service;
 
 	@BeforeEach
 	void setUp() {
-		service = new VoiceCallSessionService(repository, CLOCK, new VoiceProperties(TIMEOUT, RETENTION, BATCH_SIZE, CALLBACK_BASE_URL), null);
+		service = new VoiceCallSessionService(repository, CLOCK, new VoiceProperties(TIMEOUT, RETENTION, BATCH_SIZE, CALLBACK_BASE_URL), draftRepository, null);
 	}
 
 	@Test

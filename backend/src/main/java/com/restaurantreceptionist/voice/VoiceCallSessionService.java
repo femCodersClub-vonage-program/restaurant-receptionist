@@ -25,13 +25,15 @@ public class VoiceCallSessionService {
 	private final VoiceCallSessionRepository repository;
 	private final Clock clock;
 	private final VoiceProperties properties;
+	private final VoiceReservationDraftRepository draftRepository;
 	private final VoiceCallSessionService self;
 
 	public VoiceCallSessionService(VoiceCallSessionRepository repository, Clock clock, VoiceProperties properties,
-			@Lazy VoiceCallSessionService self) {
+			VoiceReservationDraftRepository draftRepository, @Lazy VoiceCallSessionService self) {
 		this.repository = repository;
 		this.clock = clock;
 		this.properties = properties;
+		this.draftRepository = draftRepository;
 		this.self = self != null ? self : this;
 	}
 
@@ -45,8 +47,15 @@ public class VoiceCallSessionService {
 			.orElseThrow(() -> new VoiceCallSessionNotFoundException(uuid));
 
 		return winner.isActive()
-			? new AnswerResult.Opened(greetingNcco())
+			? new AnswerResult.Opened(winner)
 			: new AnswerResult.AlreadyTerminal();
+	}
+
+	@Transactional
+	public void endWithoutReservation(VoiceCallSession session) {
+		if (session.markEndedWithoutReservation(Instant.now(clock))) {
+			draftRepository.deleteBySessionId(session.getId());
+		}
 	}
 
 	public CallEventResult handleEvent(CallEvent event) {
@@ -189,11 +198,5 @@ public class VoiceCallSessionService {
 
 	private static boolean hasReason(CallEvent event) {
 		return event.reason() != null && !event.reason().isBlank();
-	}
-
-	private static Ncco greetingNcco() {
-		return new Ncco("talk",
-			"Le damos la bienvenida a Restaurant Receptionist. Este servicio le permite hacer una reserva por teléfono.",
-			"es-ES");
 	}
 }
