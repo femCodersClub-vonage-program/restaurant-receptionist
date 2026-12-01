@@ -39,6 +39,8 @@ class VoiceCallSessionServiceTests {
 
 	private static final int BATCH_SIZE = 100;
 
+	private static final String CALLBACK_BASE_URL = "http://localhost:8080";
+
 	@Mock
 	private VoiceCallSessionRepository repository;
 
@@ -46,7 +48,7 @@ class VoiceCallSessionServiceTests {
 
 	@BeforeEach
 	void setUp() {
-		service = new VoiceCallSessionService(repository, CLOCK, new VoiceProperties(TIMEOUT, RETENTION, BATCH_SIZE), null);
+		service = new VoiceCallSessionService(repository, CLOCK, new VoiceProperties(TIMEOUT, RETENTION, BATCH_SIZE, CALLBACK_BASE_URL), null);
 	}
 
 	@Test
