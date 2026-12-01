@@ -36,15 +36,19 @@ class VoiceCallSessionControllerIntegrationTests {
 	private VoiceCallSessionRepository repository;
 
 	@Test
-	void answerCreatesActiveSessionAndReturnsGreetingNcco() throws Exception {
+	void answerStartsGuidedCaptureAndReturnsFirstQuestionNcco() throws Exception {
 		var uuid = UUID.randomUUID().toString();
 
 		send("/api/webhooks/vonage/voice/answer", "{\"uuid\":\"" + uuid + "\"}")
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$[0].action").value("talk"))
-			.andExpect(jsonPath("$[0].language").value("es-ES"));
+			.andExpect(jsonPath("$[0].language").value("es-ES"))
+			.andExpect(jsonPath("$[1].action").value("input"));
 
-		assertThat(repository.findByUuid(uuid).orElseThrow().getState()).isEqualTo(CallState.ACTIVE);
+		var session = repository.findByUuid(uuid).orElseThrow();
+		assertThat(session.getState()).isEqualTo(CallState.ACTIVE);
+		assertThat(session.getCurrentStep()).isEqualTo(CurrentStep.RESERVATION_DATE);
+		assertThat(session.getCurrentTurnId()).isNotBlank();
 	}
 
 	@Test
