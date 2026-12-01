@@ -186,7 +186,7 @@ class GuidedCaptureFlowTests {
 
 		var result = flow.captureField(session, new CallerInput.NoInput());
 
-		assertThat(result).isEqualTo(new CaptureResult.EndedWithoutReservation(VoiceFailureMessage.END_CALL.text()));
+		assertThat(result).isEqualTo(new CaptureResult.EndedWithoutReservation(CallerInputRetryMessage.END_CALL.text()));
 		assertThat(draft.getStepAttempts()).isEqualTo(3);
 	}
 
@@ -303,7 +303,7 @@ class GuidedCaptureFlowTests {
 		assertThat(draft.getPartySize()).isEqualTo((short) 4);
 		assertThat(draft.getFirstName()).isEqualTo("Inés");
 		assertThat(draft.getLastName()).isEqualTo("García");
-		assertThat(draft.getPhoneNumber()).isEqualTo("612 345 678");
+		assertThat(draft.getPhoneNumber()).isEqualTo("+34612345678");
 	}
 
 	@Test
@@ -319,7 +319,20 @@ class GuidedCaptureFlowTests {
 	}
 
 	@Test
-	void weekdayPhraseClarifiesDateWithoutConsumingAnAttempt() {
+	void unintelligibleSmsCapabilityConsumesAnAttempt() {
+		var session = atStep(CurrentStep.SMS_CAPABILITY);
+		var draft = VoiceReservationDraft.create(SESSION_ID);
+		when(draftRepository.findBySessionId(any())).thenReturn(Optional.of(draft));
+
+		var result = flow.captureField(session, new CallerInput.Speech("tal vez"));
+
+		assertThat(result).isInstanceOf(CaptureResult.Prompt.class);
+		assertThat(draft.getStepAttempts()).isEqualTo(1);
+		assertThat(draft.getSmsCapability()).isNull();
+	}
+
+	@Test
+	void weekdayPhraseIsInvalidAndConsumesAnAttempt() {
 		var session = atStep(CurrentStep.RESERVATION_DATE);
 		var draft = VoiceReservationDraft.create(SESSION_ID);
 		when(draftRepository.findBySessionId(any())).thenReturn(Optional.of(draft));
@@ -327,7 +340,7 @@ class GuidedCaptureFlowTests {
 		var result = flow.captureField(session, new CallerInput.Speech("este lunes"));
 
 		assertThat(result).isInstanceOf(CaptureResult.Prompt.class);
-		assertThat(draft.getStepAttempts()).isZero();
+		assertThat(draft.getStepAttempts()).isEqualTo(1);
 		assertThat(draft.getReservationDate()).isNull();
 	}
 

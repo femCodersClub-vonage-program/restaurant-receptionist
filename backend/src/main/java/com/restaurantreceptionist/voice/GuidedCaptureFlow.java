@@ -18,9 +18,6 @@ import com.restaurantreceptionist.reservations.ReservationField;
 @Service
 public class GuidedCaptureFlow {
 
-	private static final String CONCRETE_DATE_PROMPT =
-		"Necesito una fecha concreta, por ejemplo el día y el mes, o hoy o mañana. ¿Para qué día le gustaría reservar?";
-
 	private final VoiceReservationDraftRepository draftRepository;
 	private final AvailabilityService availabilityService;
 	private final Clock clock;
@@ -64,23 +61,23 @@ public class GuidedCaptureFlow {
 		VoiceReservationDraft draft = requireDraft(session);
 		return switch (input) {
 			case CallerInput.ProviderError ignored -> handleProviderError(draft);
-			case CallerInput.NoInput ignored -> handleFailedAttempt(draft, step, VoiceFailureMessage.RETRY_STEP);
+			case CallerInput.NoInput ignored -> handleFailedAttempt(draft, step, CallerInputRetryMessage.RETRY_STEP);
 			case CallerInput.Speech(String text) -> handleSpeech(session, draft, step, text);
 		};
 	}
 
 	private CaptureResult handleProviderError(VoiceReservationDraft draft) {
+		TechnicalFailureAction action = TechnicalFailureAction.after(draft.getConsecutiveTechnicalFailures());
 		draft.incrementTechnicalFailures();
-		TechnicalFailureAction action = TechnicalFailureAction.after(draft.isTechnicalFailureAtMax());
 		return action == TechnicalFailureAction.END_CALL
 			? new CaptureResult.EndedWithoutReservation(VoiceFailureMessage.END_CALL.text())
 			: new CaptureResult.Prompt(VoiceFailureMessage.RETRY_STEP.text());
 	}
 
-	private CaptureResult handleFailedAttempt(VoiceReservationDraft draft, CurrentStep step, VoiceFailureMessage failureMessage) {
+	private CaptureResult handleFailedAttempt(VoiceReservationDraft draft, CurrentStep step, CallerInputRetryMessage failureMessage) {
 		draft.incrementStepAttempts();
 		if (draft.isStepAttemptsAtMax()) {
-			return new CaptureResult.EndedWithoutReservation(VoiceFailureMessage.END_CALL.text());
+			return new CaptureResult.EndedWithoutReservation(CallerInputRetryMessage.END_CALL.text());
 		}
 		return new CaptureResult.Prompt(failureMessage.text() + " " + step.getPrompt());
 	}
@@ -103,13 +100,10 @@ public class GuidedCaptureFlow {
 		LocalDate today = LocalDate.now(clock);
 		Optional<LocalDate> parsed = CaptureParsers.parseDate(text, today);
 		if (parsed.isEmpty()) {
-			if (CaptureParsers.isWeekdayPhrase(text)) {
-				return new CaptureResult.Prompt(CONCRETE_DATE_PROMPT);
-			}
-			return handleFailedAttempt(draft, CurrentStep.RESERVATION_DATE, VoiceFailureMessage.RETRY_STEP);
+			return handleFailedAttempt(draft, CurrentStep.RESERVATION_DATE, CallerInputRetryMessage.RETRY_STEP);
 		}
 		if (parsed.get().isBefore(today)) {
-			return handleFailedAttempt(draft, CurrentStep.RESERVATION_DATE, VoiceFailureMessage.RETRY_PAST_DATE);
+			return handleFailedAttempt(draft, CurrentStep.RESERVATION_DATE, CallerInputRetryMessage.RETRY_PAST_DATE);
 		}
 		draft.setReservationDate(parsed.get());
 		draft.clearAttemptsAndFailures();
@@ -121,14 +115,14 @@ public class GuidedCaptureFlow {
 		Optional<LocalTime> parsed = CaptureParsers.parseTime(text);
 
 		if (parsed.isEmpty() || ArrivalWindows.classify(parsed.get()).isEmpty()) {
-			return handleFailedAttempt(draft, CurrentStep.ARRIVAL_TIME, VoiceFailureMessage.RETRY_STEP);
+			return handleFailedAttempt(draft, CurrentStep.ARRIVAL_TIME, CallerInputRetryMessage.RETRY_STEP);
 		}
 
 		LocalTime time = parsed.get();
 		LocalDate date = draft.getReservationDate();
 
 		if (date != null && date.equals(LocalDate.now(clock)) && !time.isAfter(LocalTime.now(clock))) {
-			return handleFailedAttempt(draft, CurrentStep.ARRIVAL_TIME, VoiceFailureMessage.RETRY_TODAY_PAST_HOUR);
+			return handleFailedAttempt(draft, CurrentStep.ARRIVAL_TIME, CallerInputRetryMessage.RETRY_TODAY_PAST_HOUR);
 		}
 
 		draft.setArrivalTime(time);
@@ -140,7 +134,7 @@ public class GuidedCaptureFlow {
 	private CaptureResult applyPartySize(VoiceCallSession session, VoiceReservationDraft draft, String text) {
 		Optional<Integer> parsed = CaptureParsers.parsePartySize(text);
 		if (parsed.isEmpty()) {
-			return handleFailedAttempt(draft, CurrentStep.PARTY_SIZE, VoiceFailureMessage.RETRY_STEP);
+			return handleFailedAttempt(draft, CurrentStep.PARTY_SIZE, CallerInputRetryMessage.RETRY_STEP);
 		}
 		PartyFitResult fit = availabilityService.checkPartyFit(
 			draft.getReservationDate(), draft.getArrivalTime(), parsed.get());
@@ -156,15 +150,15 @@ public class GuidedCaptureFlow {
 				yield new CaptureResult.CapacityShortage();
 			}
 			case PartyFitResult.InvalidPartySize ignored ->
-				handleFailedAttempt(draft, CurrentStep.PARTY_SIZE, VoiceFailureMessage.INVALID_PARTY_SIZE);
+				handleFailedAttempt(draft, CurrentStep.PARTY_SIZE, CallerInputRetryMessage.INVALID_PARTY_SIZE);
 			case PartyFitResult.InvalidArrivalTime ignored ->
-				handleFailedAttempt(draft, CurrentStep.PARTY_SIZE, VoiceFailureMessage.INVALID_ARRIVAL_TIME);
+				handleFailedAttempt(draft, CurrentStep.PARTY_SIZE, CallerInputRetryMessage.INVALID_ARRIVAL_TIME);
 		};
 	}
 
 	private CaptureResult applyFirstName(VoiceCallSession session, VoiceReservationDraft draft, String text) {
 		if (!CaptureParsers.isName(text)) {
-			return handleFailedAttempt(draft, CurrentStep.FIRST_NAME, VoiceFailureMessage.RETRY_STEP);
+			return handleFailedAttempt(draft, CurrentStep.FIRST_NAME, CallerInputRetryMessage.RETRY_STEP);
 		}
 		draft.setFirstName(text);
 		draft.clearAttemptsAndFailures();
@@ -174,7 +168,7 @@ public class GuidedCaptureFlow {
 
 	private CaptureResult applyLastName(VoiceCallSession session, VoiceReservationDraft draft, String text) {
 		if (!CaptureParsers.isName(text)) {
-			return handleFailedAttempt(draft, CurrentStep.LAST_NAME, VoiceFailureMessage.RETRY_STEP);
+			return handleFailedAttempt(draft, CurrentStep.LAST_NAME, CallerInputRetryMessage.RETRY_STEP);
 		}
 		draft.setLastName(text);
 		draft.clearAttemptsAndFailures();
@@ -183,10 +177,11 @@ public class GuidedCaptureFlow {
 	}
 
 	private CaptureResult applyPhone(VoiceCallSession session, VoiceReservationDraft draft, String text) {
-		if (!CaptureParsers.isSpanishPhoneNumber(text)) {
-			return handleFailedAttempt(draft, CurrentStep.PHONE_NUMBER, VoiceFailureMessage.RETRY_STEP);
+		Optional<String> normalized = CaptureParsers.parseSpanishPhoneNumber(text);
+		if (normalized.isEmpty()) {
+			return handleFailedAttempt(draft, CurrentStep.PHONE_NUMBER, CallerInputRetryMessage.RETRY_STEP);
 		}
-		draft.setPhoneNumber(text);
+		draft.setPhoneNumber(normalized.get());
 		draft.clearAttemptsAndFailures();
 		session.setCurrentStep(CurrentStep.SMS_CAPABILITY);
 		return new CaptureResult.Prompt(CurrentStep.SMS_CAPABILITY.getPrompt());
@@ -194,8 +189,8 @@ public class GuidedCaptureFlow {
 
 	private CaptureResult applySmsCapability(VoiceReservationDraft draft, String text) {
 		Optional<SmsEligibility> eligibility = CaptureParsers.parseSmsCapability(text);
-		if (eligibility.isEmpty()){
-			handleFailedAttempt(draft, CurrentStep.SMS_CAPABILITY, VoiceFailureMessage.RETRY_STEP);
+		if (eligibility.isEmpty()) {
+			return handleFailedAttempt(draft, CurrentStep.SMS_CAPABILITY, CallerInputRetryMessage.RETRY_STEP);
 		}
 		draft.setSmsCapability(eligibility.get());
 		draft.clearAttemptsAndFailures();
