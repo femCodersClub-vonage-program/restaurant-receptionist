@@ -32,7 +32,7 @@ public final class ConfirmationReadback {
 			+ ". ¿Son correctos los datos?";
 	}
 
-	private static String partySize(int partySize) {
+	static String partySize(int partySize) {
 		return partySize == 1 ? "para 1 persona" : "para " + partySize + " personas";
 	}
 
