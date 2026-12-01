@@ -15,12 +15,6 @@ public enum CurrentStep {
 	SMS_CAPABILITY,
 	FINAL_CONFIRMATION;
 
-	/**
-	 * The capture step a purpose starts at, when it has a fixed one. A
-	 * correction has no fixed step — it targets whichever field the caller
-	 * wants to change — so it is empty and resolved through
-	 * {@link #fromReservationField} instead.
-	 */
 	public static Optional<CurrentStep> fromCapturePurpose(CapturePurpose purpose) {
 		if (purpose == null) throw new IllegalArgumentException("Can not get CurrentStep because purpose is null");
 		return switch (purpose) {
@@ -30,11 +24,6 @@ public enum CurrentStep {
 		};
 	}
 
-	/**
-	 * Maps a correctable reservation field to the capture step that re-captures
-	 * it. SMS capability is deliberately absent: correcting the phone number
-	 * re-asks SMS eligibility, so it is never corrected on its own (RN-08).
-	 */
 	public static CurrentStep fromReservationField(ReservationField field) {
 		return switch (field) {
 			case RESERVATION_DATE -> RESERVATION_DATE;
@@ -43,6 +32,20 @@ public enum CurrentStep {
 			case FIRST_NAME -> FIRST_NAME;
 			case LAST_NAME -> LAST_NAME;
 			case PHONE_NUMBER -> PHONE_NUMBER;
+		};
+	}
+
+	public String getPrompt() {
+		return switch (this) {
+			case RESERVATION_DATE -> "¿Para qué día le gustaría reservar? Por favor, indique una fecha futura concreta.";
+			case ARRIVAL_TIME -> "¿A qué hora le gustaría que fuera la reserva? Por favor, indique una hora concreta.";
+			case PARTY_SIZE -> "¿Para cuántas personas será la reserva? Por favor, indique un número concreto que no supere las 30 personas";
+			case FIRST_NAME -> "¿Cuál es su nombre?";
+			case LAST_NAME -> "¿Cuáles son sus apellidos?";
+			case PHONE_NUMBER -> "Por favor, dígame un número de teléfono de contacto de España.";
+			case SMS_CAPABILITY -> "¿Puede recibir mensajes de texto, SMS, en este número? Por favor, responda sí o no.";
+			case INITIAL_GREETING, FINAL_CONFIRMATION ->
+				throw new IllegalStateException("No capture prompt for step " + this.name());
 		};
 	}
 }
