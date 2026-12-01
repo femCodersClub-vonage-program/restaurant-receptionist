@@ -2,18 +2,26 @@ package com.restaurantreceptionist.reservations;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import jakarta.persistence.LockModeType;
+
 public interface ReservationRepository extends JpaRepository<Reservation, UUID> {
 
 	List<Reservation> findAllByReservationDateAndDiningSessionOrderByArrivalTimeAsc(
 			LocalDate reservationDate, DiningSession diningSession);
+
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	@Transactional(propagation = Propagation.MANDATORY)
+	Optional<Reservation> findForUpdateById(UUID id);
 
 	@Query("""
 		SELECT COALESCE(SUM(r.partySize), 0L)
