@@ -1,6 +1,9 @@
 package com.restaurantreceptionist.voice;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.never;
@@ -396,6 +399,33 @@ class ReservationConfirmationFlowTests {
 
 		assertThat(result).isEqualTo(new CaptureResult.EndedWithoutReservation(VoiceFailureMessage.END_CALL.text()));
 		verifyNoInteractions(voiceCallSessionService, eventPublisher, guidedCaptureFlow);
+	}
+
+	@Test
+	void currentPromptRepeatsEachConfirmationQuestionWithoutCountingAnything() {
+		givenDraft();
+		draft.setStepAttempts(1);
+
+		session.setCurrentStep(CurrentStep.FINAL_CONFIRMATION);
+		assertThat(flow.currentPrompt(session)).isEqualTo(ConfirmationReadback.text(COMMAND));
+
+		session.setCurrentStep(CurrentStep.OFFERING_SAME_DATE_SERVICE);
+		assertThat(flow.currentPrompt(session)).isEqualTo(SameDateOfferQuestion.text(DiningSession.DINNER, 4));
+
+		session.setCurrentStep(CurrentStep.CORRECTION_FIELD);
+		assertThat(flow.currentPrompt(session)).isEqualTo(ConfirmationFlowMessage.ASK_CORRECTION_FIELD.text());
+
+		assertThat(draft.getStepAttempts()).isEqualTo(1);
+	}
+
+	@ParameterizedTest
+	@EnumSource(value = CurrentStep.class, names = { "FINAL_CONFIRMATION", "OFFERING_SAME_DATE_SERVICE", "CORRECTION_FIELD" },
+		mode = EnumSource.Mode.EXCLUDE)
+	void currentPromptRejectsGuidedCaptureSteps(CurrentStep step) {
+		givenDraft();
+		session.setCurrentStep(step);
+
+		assertThatIllegalStateException().isThrownBy(() -> flow.currentPrompt(session));
 	}
 
 	private void givenDraft() {

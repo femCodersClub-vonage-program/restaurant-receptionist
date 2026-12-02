@@ -113,6 +113,20 @@ public class ReservationConfirmationFlow {
 		};
 	}
 
+	/**
+	 * The current #37 question, unchanged, for a repeated answer webhook or a stale turn token. Counts nothing.
+	 */
+	public String currentPrompt(VoiceCallSession session) {
+		VoiceReservationDraft draft = requireDraft(session);
+		return switch (session.getCurrentStep()) {
+			case FINAL_CONFIRMATION -> readback(draft);
+			case OFFERING_SAME_DATE_SERVICE -> offer(draft);
+			case CORRECTION_FIELD -> ConfirmationFlowMessage.ASK_CORRECTION_FIELD.text();
+			case INITIAL_GREETING, RESERVATION_DATE, ARRIVAL_TIME, PARTY_SIZE, FIRST_NAME, LAST_NAME, PHONE_NUMBER,
+				 SMS_CAPABILITY -> throw new IllegalStateException("The confirmation flow does not own step " + session.getCurrentStep());
+		};
+	}
+
 	private static void consumeCorrectionRound(VoiceReservationDraft draft) {
 		if (draft.getCapturePurpose() == CapturePurpose.CORRECTION) {
 			draft.setCorrectionRoundsUsed(draft.getCorrectionRoundsUsed() + 1);
