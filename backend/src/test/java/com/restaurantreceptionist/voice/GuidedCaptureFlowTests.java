@@ -527,6 +527,84 @@ class GuidedCaptureFlowTests {
 		assertThat(session.getCurrentStep()).isEqualTo(CurrentStep.ARRIVAL_TIME);
 	}
 
+	@Test
+	void acceptedDinnerOfferRejectsLunchTimeAndKeepsTheOriginalPartySize() {
+		var session = atStep(CurrentStep.OFFERING_SAME_DATE_SERVICE);
+		var draft = VoiceReservationDraft.create(SESSION_ID);
+		var date = LocalDate.parse("2027-05-15");
+		draft.setReservationDate(date);
+		draft.setArrivalTime(LocalTime.parse("14:00"));
+		draft.setPartySize((short) 4);
+		draft.setFirstName("Fictional");
+		draft.setLastName("Guest");
+		draft.setPhoneNumber("+34600000000");
+		draft.setSmsCapability(SmsEligibility.CAN_RECEIVE_SMS);
+		when(draftRepository.findBySessionId(any())).thenReturn(Optional.of(draft));
+		when(availabilityService.checkPartyFit(date, LocalTime.parse("21:00"), 4))
+			.thenReturn(new PartyFitResult.Fits(CapacitySummary.fromOccupied(DiningSession.DINNER, 0)));
+
+		flow.resumeCapture(session, CapturePurpose.ALTERNATIVE_TIME);
+		var wrongService = flow.captureField(session, new CallerInput.Speech("14:30"));
+
+		assertThat(wrongService).isInstanceOf(CaptureResult.Prompt.class);
+		assertThat(((CaptureResult.Prompt) wrongService).text())
+			.startsWith(CallerInputRetryMessage.INVALID_ALTERNATIVE_TIME.text());
+		assertThat(draft.getStepAttempts()).isEqualTo(1);
+		assertThat(draft.getArrivalTime()).isEqualTo(LocalTime.parse("14:00"));
+
+		var acceptedTime = flow.captureField(session, new CallerInput.Speech("21:00"));
+
+		assertThat(acceptedTime).isEqualTo(new CaptureResult.SummaryReady());
+		assertThat(draft.getPartySize()).isEqualTo((short) 4);
+		assertThat(draft.getStepAttempts()).isZero();
+		verify(availabilityService).checkPartyFit(date, LocalTime.parse("21:00"), 4);
+	}
+
+	@Test
+	void acceptedLunchOfferContinuesWithFirstMissingFieldWithoutRepeatingPartySize() {
+		var session = atStep(CurrentStep.OFFERING_SAME_DATE_SERVICE);
+		var draft = VoiceReservationDraft.create(SESSION_ID);
+		var date = LocalDate.parse("2027-05-15");
+		draft.setReservationDate(date);
+		draft.setArrivalTime(LocalTime.parse("21:00"));
+		draft.setPartySize((short) 4);
+		when(draftRepository.findBySessionId(any())).thenReturn(Optional.of(draft));
+		when(availabilityService.checkPartyFit(date, LocalTime.parse("14:00"), 4))
+			.thenReturn(new PartyFitResult.Fits(CapacitySummary.fromOccupied(DiningSession.LUNCH, 0)));
+
+		flow.resumeCapture(session, CapturePurpose.ALTERNATIVE_TIME);
+		var result = flow.captureField(session, new CallerInput.Speech("14:00"));
+
+		assertThat(result).isEqualTo(new CaptureResult.Prompt(CurrentStep.FIRST_NAME.getPrompt()));
+		assertThat(session.getCurrentStep()).isEqualTo(CurrentStep.FIRST_NAME);
+		assertThat(draft.getPartySize()).isEqualTo((short) 4);
+	}
+
+	@Test
+	void alternativeDateReusesKnownFieldsAfterCapacityIsRechecked() {
+		var session = atStep(CurrentStep.OFFERING_SAME_DATE_SERVICE);
+		var draft = VoiceReservationDraft.create(SESSION_ID);
+		var newDate = LocalDate.parse("2027-05-16");
+		draft.setReservationDate(LocalDate.parse("2027-05-15"));
+		draft.setArrivalTime(LocalTime.parse("21:00"));
+		draft.setPartySize((short) 4);
+		draft.setFirstName("Fictional");
+		draft.setLastName("Guest");
+		draft.setPhoneNumber("+34600000000");
+		draft.setSmsCapability(SmsEligibility.CAN_RECEIVE_SMS);
+		when(draftRepository.findBySessionId(any())).thenReturn(Optional.of(draft));
+		when(availabilityService.checkPartyFit(newDate, LocalTime.parse("21:00"), 4))
+			.thenReturn(new PartyFitResult.Fits(CapacitySummary.fromOccupied(DiningSession.DINNER, 0)));
+
+		flow.resumeCapture(session, CapturePurpose.ALTERNATIVE_DATE);
+		var result = flow.captureField(session, new CallerInput.Speech("2027-05-16"));
+
+		assertThat(result).isEqualTo(new CaptureResult.SummaryReady());
+		assertThat(draft.getArrivalTime()).isEqualTo(LocalTime.parse("21:00"));
+		assertThat(draft.getPartySize()).isEqualTo((short) 4);
+		verify(availabilityService).checkPartyFit(newDate, LocalTime.parse("21:00"), 4);
+	}
+
 	private static VoiceCallSession newSession() {
 		VoiceCallSession session = VoiceCallSession.create("call-leg-uuid", "conversation-uuid");
 		ReflectionTestUtils.setField(session, "id", SESSION_ID);
