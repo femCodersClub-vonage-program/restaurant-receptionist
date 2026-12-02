@@ -7,8 +7,10 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -27,6 +29,9 @@ class VoiceCaptureServiceTests {
 	private GuidedCaptureFlow guidedCaptureFlow;
 
 	@Mock
+	private ReservationConfirmationFlow confirmationFlow;
+
+	@Mock
 	private VoiceCallSessionRepository sessionRepository;
 
 	@Mock
@@ -42,7 +47,7 @@ class VoiceCaptureServiceTests {
 	@BeforeEach
 	void setUp() {
 		nccoBuilder = new NccoBuilder(new VoiceProperties(Duration.ofMinutes(20), Duration.ofDays(30), 100, BASE_URL));
-		service = new VoiceCaptureService(guidedCaptureFlow, sessionRepository, voiceCallSessionService, turnTokenGenerator, nccoBuilder);
+		service = new VoiceCaptureService(guidedCaptureFlow, confirmationFlow, sessionRepository, voiceCallSessionService, turnTokenGenerator, nccoBuilder);
 	}
 
 	@Test
@@ -135,5 +140,111 @@ class VoiceCaptureServiceTests {
 		assertThat(ncco).hasSize(1);
 		assertThat(ncco.get(0)).isInstanceOf(NccoAction.Talk.class);
 		verify(guidedCaptureFlow, never()).captureField(any(), any());
+	}
+
+	@Test
+	void summaryReadyHandsOffToTheConfirmationFlowWithANewTurnToken() {
+		var session = activeSessionAt(CurrentStep.SMS_CAPABILITY);
+		when(guidedCaptureFlow.captureField(session, new CallerInput.Speech("sí")))
+			.thenReturn(new CaptureResult.SummaryReady());
+		when(confirmationFlow.startConfirmation(session)).thenReturn(new CaptureResult.Prompt("Le resumo su reserva."));
+		when(turnTokenGenerator.newToken()).thenReturn("token-2");
+
+		List<NccoAction> ncco = service.handleInput("call-leg-uuid", "token-1", new CallerInput.Speech("sí"));
+
+		assertThat(ncco.get(0)).isEqualTo(new NccoAction.Talk("Le resumo su reserva.", "es-ES"));
+		assertThat(session.getCurrentTurnId()).isEqualTo("token-2");
+	}
+
+	@Test
+	void capacityShortageHandsOffToTheAlternativeFlow() {
+		var session = activeSessionAt(CurrentStep.PARTY_SIZE);
+		when(guidedCaptureFlow.captureField(session, new CallerInput.Speech("cuatro")))
+			.thenReturn(new CaptureResult.CapacityShortage());
+		when(confirmationFlow.startAlternative(session)).thenReturn(new CaptureResult.Prompt("¿Quiere reservar para la comida?"));
+		when(turnTokenGenerator.newToken()).thenReturn("token-2");
+
+		List<NccoAction> ncco = service.handleInput("call-leg-uuid", "token-1", new CallerInput.Speech("cuatro"));
+
+		assertThat(ncco.get(0)).isEqualTo(new NccoAction.Talk("¿Quiere reservar para la comida?", "es-ES"));
+	}
+
+	@Test
+	void finalConfirmationInputIsDispatchedToTheConfirmationFlowAndCompletedEndsTheCall() {
+		var session = activeSessionAt(CurrentStep.FINAL_CONFIRMATION);
+		var input = new CallerInput.Speech("sí");
+		when(confirmationFlow.handleConfirmation(session, input))
+			.thenReturn(new CaptureResult.Completed(ConfirmationFlowMessage.CONFIRMED.text()));
+
+		List<NccoAction> ncco = service.handleInput("call-leg-uuid", "token-1", input);
+
+		assertThat(ncco).containsExactly(new NccoAction.Talk(ConfirmationFlowMessage.CONFIRMED.text(), "es-ES"));
+		verify(guidedCaptureFlow, never()).captureField(any(), any());
+		verify(voiceCallSessionService, never()).endWithoutReservation(any());
+		verify(turnTokenGenerator, never()).newToken();
+	}
+
+	@Test
+	void sameDateOfferInputIsDispatchedToTheAlternativeFlow() {
+		var session = activeSessionAt(CurrentStep.OFFERING_SAME_DATE_SERVICE);
+		var input = new CallerInput.Speech("no quiero reservar");
+		when(confirmationFlow.handleAlternative(session, input)).thenReturn(new CaptureResult.EndedWithoutReservation("adiós"));
+
+		service.handleInput("call-leg-uuid", "token-1", input);
+
+		verify(voiceCallSessionService).endWithoutReservation(session);
+	}
+
+	@Test
+	void correctionFieldInputIsDispatchedToTheConfirmationFlow() {
+		var session = activeSessionAt(CurrentStep.CORRECTION_FIELD);
+		var input = new CallerInput.Speech("la hora");
+		when(confirmationFlow.handleCorrectionField(session, input)).thenReturn(new CaptureResult.Prompt("¿A qué hora?"));
+		when(turnTokenGenerator.newToken()).thenReturn("token-2");
+
+		List<NccoAction> ncco = service.handleInput("call-leg-uuid", "token-1", input);
+
+		assertThat(ncco.get(0)).isEqualTo(new NccoAction.Talk("¿A qué hora?", "es-ES"));
+	}
+
+	@Test
+	void staleTokenOnAConfirmationStepRepeatsTheConfirmationQuestion() {
+		var session = activeSessionAt(CurrentStep.FINAL_CONFIRMATION);
+		when(confirmationFlow.currentPrompt(session)).thenReturn("Le resumo su reserva.");
+
+		List<NccoAction> ncco = service.handleInput("call-leg-uuid", "stale", new CallerInput.Speech("sí"));
+
+		assertThat(ncco.get(0)).isEqualTo(new NccoAction.Talk("Le resumo su reserva.", "es-ES"));
+		assertThat(session.getCurrentTurnId()).isEqualTo("token-1");
+		verify(confirmationFlow, never()).handleConfirmation(any(), any());
+	}
+
+	@Test
+	void repeatedAnswerOnAConfirmationStepRepeatsTheConfirmationQuestion() {
+		var session = activeSessionAt(CurrentStep.OFFERING_SAME_DATE_SERVICE);
+		when(confirmationFlow.currentPrompt(session)).thenReturn("¿Quiere reservar para la comida?");
+
+		List<NccoAction> ncco = service.begin("call-leg-uuid");
+
+		assertThat(ncco.get(0)).isEqualTo(new NccoAction.Talk("¿Quiere reservar para la comida?", "es-ES"));
+	}
+
+	@Test
+	void inputAfterTheReservationWasConfirmedRepeatsTheConfirmation() {
+		var session = activeSessionAt(CurrentStep.FINAL_CONFIRMATION);
+		session.markCompleted(UUID.randomUUID(), Instant.parse("2027-05-14T13:30:00Z"));
+
+		List<NccoAction> ncco = service.handleInput("call-leg-uuid", "token-1", new CallerInput.Speech("sí"));
+
+		assertThat(ncco).containsExactly(new NccoAction.Talk(ConfirmationFlowMessage.CONFIRMED.text(), "es-ES"));
+		verify(confirmationFlow, never()).handleConfirmation(any(), any());
+	}
+
+	private VoiceCallSession activeSessionAt(CurrentStep step) {
+		var session = VoiceCallSession.create("call-leg-uuid", null);
+		session.setCurrentStep(step);
+		session.setCurrentTurnId("token-1");
+		when(sessionRepository.findByUuid("call-leg-uuid")).thenReturn(Optional.of(session));
+		return session;
 	}
 }

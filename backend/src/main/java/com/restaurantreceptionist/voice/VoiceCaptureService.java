@@ -18,14 +18,15 @@ public class VoiceCaptureService {
 		"Lo sentimos, no hemos podido procesar su solicitud. Por favor, vuelva a llamar.";
 
 	private final GuidedCaptureFlow guidedCaptureFlow;
+	private final ReservationConfirmationFlow confirmationFlow;
 	private final VoiceCallSessionRepository sessionRepository;
 	private final VoiceCallSessionService voiceCallSessionService;
 	private final TurnTokenGenerator turnTokenGenerator;
 	private final NccoBuilder nccoBuilder;
 
-	public VoiceCaptureService(GuidedCaptureFlow guidedCaptureFlow, VoiceCallSessionRepository sessionRepository,
-			VoiceCallSessionService voiceCallSessionService, TurnTokenGenerator turnTokenGenerator, NccoBuilder nccoBuilder) {
+	public VoiceCaptureService(GuidedCaptureFlow guidedCaptureFlow, ReservationConfirmationFlow confirmationFlow, VoiceCallSessionRepository sessionRepository, VoiceCallSessionService voiceCallSessionService, TurnTokenGenerator turnTokenGenerator, NccoBuilder nccoBuilder) {
 		this.guidedCaptureFlow = guidedCaptureFlow;
+		this.confirmationFlow = confirmationFlow;
 		this.sessionRepository = sessionRepository;
 		this.voiceCallSessionService = voiceCallSessionService;
 		this.turnTokenGenerator = turnTokenGenerator;
@@ -44,7 +45,7 @@ public class VoiceCaptureService {
 			List<NccoAction> prompt = emit(session, guidedCaptureFlow.resumeCapture(session, CapturePurpose.INITIAL));
 			return withGreeting(prompt);
 		}
-		return nccoBuilder.prompt(session.getCurrentStepPrompt(), session.getCurrentTurnId());
+		return nccoBuilder.prompt(currentPrompt(session), session.getCurrentTurnId());
 	}
 
 	private List<NccoAction> withGreeting(List<NccoAction> prompt) {
@@ -57,15 +58,20 @@ public class VoiceCaptureService {
 	@Transactional
 	public List<NccoAction> handleInput(String uuid, String turnId, CallerInput input) {
 		VoiceCallSession session = sessionRepository.findByUuid(uuid).orElse(null);
+		if (session != null && session.getState() == CallState.COMPLETED) {
+			log.info("Voice input after the reservation was confirmed; repeating the confirmation (category=REPLAY, uuid={})",
+				session.getUuid());
+			return nccoBuilder.terminal(ConfirmationFlowMessage.CONFIRMED.text());
+		}
 		if (session == null || !session.isActive()) {
 			return terminalNcco();
 		}
 		if (!Objects.equals(turnId, session.getCurrentTurnId())) {
 			log.info("Voice input for stale turn token ignored; re-issuing current prompt (category=REPLAY, uuid={}, turnId={})",
 				session.getUuid(), turnId);
-			return nccoBuilder.prompt(session.getCurrentStepPrompt(), session.getCurrentTurnId());
+			return nccoBuilder.prompt(currentPrompt(session), session.getCurrentTurnId());
 		}
-		return emit(session, guidedCaptureFlow.captureField(session, input));
+		return emit(session, dispatch(session, input));
 	}
 
 	public List<NccoAction> terminalNcco() {
@@ -90,9 +96,32 @@ public class VoiceCaptureService {
 				yield nccoBuilder.terminal(text);
 			}
 			case CaptureResult.Completed(String text) -> nccoBuilder.terminal(text);
-			// TODO(#37): hand off to ReservationConfirmationFlow.startConfirmation / startAlternative.
-			case CaptureResult.SummaryReady ignored -> terminalNcco();
-			case CaptureResult.CapacityShortage ignored -> terminalNcco();
+			case CaptureResult.SummaryReady ignored -> emit(session, confirmationFlow.startConfirmation(session));
+			case CaptureResult.CapacityShortage ignored -> emit(session, confirmationFlow.startAlternative(session));
+		};
+	}
+
+	private CaptureResult dispatch(VoiceCallSession session, CallerInput input) {
+		if (!ownedByConfirmationFlow(session.getCurrentStep())) {
+			return guidedCaptureFlow.captureField(session, input);
+		}
+		return switch (session.getCurrentStep()) {
+			case OFFERING_SAME_DATE_SERVICE -> confirmationFlow.handleAlternative(session, input);
+			case CORRECTION_FIELD -> confirmationFlow.handleCorrectionField(session, input);
+			default -> confirmationFlow.handleConfirmation(session, input);
+		};
+	}
+
+	private String currentPrompt(VoiceCallSession session) {
+		return ownedByConfirmationFlow(session.getCurrentStep())
+			? confirmationFlow.currentPrompt(session)
+			: session.getCurrentStepPrompt();
+	}
+
+	private static boolean ownedByConfirmationFlow(CurrentStep step) {
+		return switch (step) {
+			case FINAL_CONFIRMATION, OFFERING_SAME_DATE_SERVICE, CORRECTION_FIELD -> true;
+			case INITIAL_GREETING, RESERVATION_DATE, ARRIVAL_TIME, PARTY_SIZE, FIRST_NAME, LAST_NAME, PHONE_NUMBER, SMS_CAPABILITY -> false;
 		};
 	}
 }
