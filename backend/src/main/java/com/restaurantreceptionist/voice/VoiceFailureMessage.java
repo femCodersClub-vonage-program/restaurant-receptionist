@@ -26,7 +26,7 @@ public enum VoiceFailureMessage {
 		return text;
 	}
 
-	public Ncco toNcco() {
-		return new Ncco("talk", text, LANGUAGE);
+	public NccoAction toNcco() {
+		return new NccoAction.Talk(text, LANGUAGE);
 	}
 }

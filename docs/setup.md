@@ -97,6 +97,22 @@ VONAGE_SMS_FROM=<sender enabled for your account>
 
 Keep the private key outside the repository. Do not copy its contents into `.env`, source files, or logs. `VONAGE_APPLICATION_ID` is also used by optional webhook verification. When outbound Messages is disabled, eligible SMS requests are skipped without creating `PENDING`, a notification record, or a provider request. The app still records the distinct no-request reason when the contact cannot receive SMS or its capability is unknown. Automated tests use doubles and do not send SMS.
 
+## Configure optional inbound Vonage Voice webhooks
+
+The guided telephone journey exposes three Voice webhooks on the backend:
+
+- `POST /api/webhooks/vonage/voice/answer` — returns the greeting and first question NCCO.
+- `POST /api/webhooks/vonage/voice/event` — receives call-status events.
+- `POST /api/webhooks/vonage/voice/input/{turnId}` — receives the speech-input result.
+
+Vonage must reach these URLs, so local development requires a public HTTPS tunnel (for example `ngrok` or `cloudflared`) forwarding to the backend at `http://localhost:8080`. Set the tunnel's base URL:
+
+```text
+VOICE_CALLBACK_BASE_URL=<your public tunnel base URL, without a trailing slash>
+```
+
+The backend appends the input path when building the NCCO input callback, so the `input` URL is generated automatically. In the Vonage application dashboard, configure the `answer` and `event` webhook URLs as `POST` to `<VOICE_CALLBACK_BASE_URL>/api/webhooks/vonage/voice/answer` and `<VOICE_CALLBACK_BASE_URL>/api/webhooks/vonage/voice/event`. Inbound signature verification uses the same optional variables as outbound Messages: `VONAGE_WEBHOOKS_ENABLED`, `VONAGE_API_KEY`, `VONAGE_SIGNATURE_SECRET`, and `VONAGE_APPLICATION_ID` from `.env.example`. Automated tests use doubles and do not place live calls.
+
 ## Run the backend locally
 
 Docker Compose reads `.env` automatically. A Spring Boot process started directly from a shell or terminal does not, so load the variables into the current shell/terminal session first:
