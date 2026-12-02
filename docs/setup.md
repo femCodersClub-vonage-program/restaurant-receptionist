@@ -223,6 +223,15 @@ npm run lint
 npm run build
 ```
 
+### Verify reservation display in the local dashboard
+
+The backend integration tests check the reservation data and capacity returned to the dashboard. Use an isolated local database to check how those results appear in the browser:
+
+1. Select an unused future date. Confirm that lunch and dinner display their empty states and each has 30 places available.
+2. Use the dashboard form to create a fictional lunch booking for two guests. Check that the selected date shows the confirmed booking, with two places occupied and 28 available for lunch. Dinner should still show 30 available. Refresh and check that the booking remains visible.
+3. Attempt a second lunch booking for 29 guests. Check that the form reports insufficient capacity, the rejected booking does not appear and the available capacity stays at 28.
+4. For a separate, controlled Vonage check, place a call using the local setup described above. Confirm a dinner reservation for two on the same date and refresh the dashboard. Check that it appears under dinner with 28 places available and that the SMS arrives on the consenting tester's phone. Keep the contact number and any screenshots containing it out of the repository and public demo.
+
 ## Environment and security notes
 
 - The root `.env` configures Docker Compose. It is not automatically read by Spring Boot when the backend runs directly from PowerShell or macOS Terminal. Therefore, the environment variables must be loaded again in each new shell or terminal session before starting the backend.
