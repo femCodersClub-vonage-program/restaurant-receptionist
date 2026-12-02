@@ -13,7 +13,9 @@ public enum CurrentStep {
 	LAST_NAME,
 	PHONE_NUMBER,
 	SMS_CAPABILITY,
-	FINAL_CONFIRMATION;
+	FINAL_CONFIRMATION,
+	OFFERING_SAME_DATE_SERVICE,
+	CORRECTION_FIELD;
 
 	public static Optional<CurrentStep> fromCapturePurpose(CapturePurpose purpose) {
 		if (purpose == null) throw new IllegalArgumentException("Can not get CurrentStep because purpose is null");
@@ -44,7 +46,7 @@ public enum CurrentStep {
 			case LAST_NAME -> "¿Cuáles son sus apellidos?";
 			case PHONE_NUMBER -> "Por favor, dígame un número de teléfono de contacto de España.";
 			case SMS_CAPABILITY -> "¿Puede recibir mensajes de texto, SMS, en este número? Por favor, responda sí o no.";
-			case INITIAL_GREETING, FINAL_CONFIRMATION ->
+			case INITIAL_GREETING, FINAL_CONFIRMATION, OFFERING_SAME_DATE_SERVICE, CORRECTION_FIELD ->
 				throw new IllegalStateException("No capture prompt for step " + this.name());
 		};
 	}

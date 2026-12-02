@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -137,6 +138,17 @@ public class VoiceCallSessionService {
 		repository.deleteAllInBatch(terminal);
 		log.info("Deleted {} voice call session(s) older than the retention period", terminal.size());
 		return terminal.size();
+	}
+
+	@Transactional(propagation = Propagation.MANDATORY)
+	public void completeWithReservation(VoiceCallSession session, UUID reservationId) {
+		Objects.requireNonNull(session, "session must not be null");
+		if (!session.markCompleted(reservationId, Instant.now(clock))) {
+			throw new VoiceCallSessionNotActiveException(session.getUuid());
+		}
+		deleteDraft(session);
+		repository.flush();
+		log.info("Call session completed with reservation (uuid={}, reservationId={})", session.getUuid(), reservationId);
 	}
 
 	private CallEventResult handleUnknownSession(CallEvent event) {

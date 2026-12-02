@@ -1,9 +1,11 @@
 package com.restaurantreceptionist.voice;
 
 /**
- * Spanish prompts spoken after a backend or provider failure (decision 11 of
- * the spec). A technical failure never consumes a caller-input attempt (RN-05)
- * and never implies that a reservation was confirmed (RN-06).
+ * Spanish prompts spoken after a backend or provider failure.
+ *
+ * <p>A failure never consumes a caller-input attempt (RN-05) and never implies that a reservation was confirmed (RN-06). The calling flow decides which message applies and appends the question to repeat.</p>
+ *
+ * <p>Use {@link #END_CALL} only when the application knows that no reservation was persisted. When the outcome of a confirmation attempt is unknown and the session cannot be checked, use {@link #END_CALL_OUTCOME_UNKNOWN}.</p>
  */
 public enum VoiceFailureMessage {
 

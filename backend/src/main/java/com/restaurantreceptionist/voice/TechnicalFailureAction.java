@@ -1,5 +1,10 @@
 package com.restaurantreceptionist.voice;
 
+/**
+ * What the call does after a backend or provider failure.
+ *
+ * <p>The current step is repeated once after a technical failure; a second consecutive technical failure ends the call. The caller resets the count when the step progresses successfully. Technical failures never consume the caller's RN-05 input attempts.</p>
+ */
 public enum TechnicalFailureAction {
 
 	REPEAT_STEP,

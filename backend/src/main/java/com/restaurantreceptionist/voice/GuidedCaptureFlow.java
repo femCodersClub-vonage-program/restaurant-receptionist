@@ -13,6 +13,7 @@ import com.restaurantreceptionist.availability.ArrivalWindows;
 import com.restaurantreceptionist.availability.PartyFitResult;
 import com.restaurantreceptionist.availability.ServiceCapacity;
 import com.restaurantreceptionist.notifications.SmsEligibility;
+import com.restaurantreceptionist.reservations.DiningSession;
 import com.restaurantreceptionist.reservations.ReservationField;
 
 
@@ -87,8 +88,39 @@ public class GuidedCaptureFlow {
 		if (draft.getCapturePurpose() == CapturePurpose.CORRECTION) {
 			return new CaptureResult.SummaryReady();
 		}
+		if (draft.getCapturePurpose() == CapturePurpose.ALTERNATIVE_DATE
+				|| draft.getCapturePurpose() == CapturePurpose.ALTERNATIVE_TIME) {
+			CurrentStep missing = firstMissingStep(draft);
+			if (missing == null) {
+				return new CaptureResult.SummaryReady();
+			}
+			session.setCurrentStep(missing);
+			return new CaptureResult.Prompt(missing.getPrompt());
+		}
 		session.setCurrentStep(nextStep);
 		return new CaptureResult.Prompt(nextStep.getPrompt());
+	}
+
+	private static CurrentStep firstMissingStep(VoiceReservationDraft draft) {
+		if (draft.getReservationDate() == null) {
+			return CurrentStep.RESERVATION_DATE;
+		}
+		if (draft.getArrivalTime() == null) {
+			return CurrentStep.ARRIVAL_TIME;
+		}
+		if (draft.getPartySize() == null) {
+			return CurrentStep.PARTY_SIZE;
+		}
+		if (draft.getFirstName() == null) {
+			return CurrentStep.FIRST_NAME;
+		}
+		if (draft.getLastName() == null) {
+			return CurrentStep.LAST_NAME;
+		}
+		if (draft.getPhoneNumber() == null) {
+			return CurrentStep.PHONE_NUMBER;
+		}
+		return draft.getSmsCapability() == null ? CurrentStep.SMS_CAPABILITY : null;
 	}
 
 	private CaptureResult revalidateAfterDateOrTimeChange(VoiceCallSession session, VoiceReservationDraft draft, CurrentStep nextStep) {
@@ -122,7 +154,7 @@ public class GuidedCaptureFlow {
 			case LAST_NAME -> applyLastName(session, draft, text);
 			case PHONE_NUMBER -> applyPhone(session, draft, text);
 			case SMS_CAPABILITY -> applySmsCapability(draft, text);
-			case INITIAL_GREETING, FINAL_CONFIRMATION ->
+			case INITIAL_GREETING, FINAL_CONFIRMATION, OFFERING_SAME_DATE_SERVICE, CORRECTION_FIELD ->
 				throw new IllegalStateException("Guided capture is not the owner of step " + step);
 		};
 	}
@@ -136,6 +168,14 @@ public class GuidedCaptureFlow {
 		if (parsed.get().isBefore(today)) {
 			return handleFailedAttempt(draft, CurrentStep.RESERVATION_DATE, CallerInputRetryMessage.RETRY_PAST_DATE);
 		}
+		if (draft.getCapturePurpose() == CapturePurpose.ALTERNATIVE_DATE
+				&& parsed.get().equals(draft.getReservationDate())) {
+			return handleFailedAttempt(draft, CurrentStep.RESERVATION_DATE,
+				CallerInputRetryMessage.SAME_ALTERNATIVE_DATE);
+		}
+		if (draft.getCapturePurpose() == CapturePurpose.ALTERNATIVE_DATE) {
+			draft.setAlternativeDatesUsed(draft.getAlternativeDatesUsed() + 1);
+		}
 		draft.setReservationDate(parsed.get());
 		draft.clearAttemptsAndFailures();
 		return revalidateAfterDateOrTimeChange(session, draft, CurrentStep.ARRIVAL_TIME);
@@ -148,6 +188,13 @@ public class GuidedCaptureFlow {
 		}
 		if (ArrivalWindows.classify(parsed.get()).isEmpty()) {
 			return handleFailedAttempt(draft, CurrentStep.ARRIVAL_TIME, CallerInputRetryMessage.INVALID_ARRIVAL_TIME);
+		}
+		if (draft.getCapturePurpose() == CapturePurpose.ALTERNATIVE_TIME) {
+			DiningSession offeredService = ArrivalWindows.classify(draft.getArrivalTime()).orElseThrow().opposite();
+			if (ArrivalWindows.classify(parsed.get()).orElseThrow() != offeredService) {
+				return handleFailedAttempt(draft, CurrentStep.ARRIVAL_TIME,
+					CallerInputRetryMessage.INVALID_ALTERNATIVE_TIME);
+			}
 		}
 
 		LocalTime time = parsed.get();
