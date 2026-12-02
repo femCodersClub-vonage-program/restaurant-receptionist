@@ -89,6 +89,7 @@ public class VoiceCaptureService {
 				voiceCallSessionService.endWithoutReservation(session);
 				yield nccoBuilder.terminal(text);
 			}
+			case CaptureResult.Completed(String text) -> nccoBuilder.terminal(text);
 			// TODO(#37): hand off to ReservationConfirmationFlow.startConfirmation / startAlternative.
 			case CaptureResult.SummaryReady ignored -> terminalNcco();
 			case CaptureResult.CapacityShortage ignored -> terminalNcco();

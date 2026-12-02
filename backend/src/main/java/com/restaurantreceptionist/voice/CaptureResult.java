@@ -13,4 +13,7 @@ public sealed interface CaptureResult {
 
 	record EndedWithoutReservation(String text) implements CaptureResult {
 	}
+
+	record Completed(String text) implements CaptureResult {
+	}
 }
