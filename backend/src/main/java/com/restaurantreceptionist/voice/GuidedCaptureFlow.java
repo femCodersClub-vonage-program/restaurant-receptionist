@@ -122,7 +122,7 @@ public class GuidedCaptureFlow {
 			case LAST_NAME -> applyLastName(session, draft, text);
 			case PHONE_NUMBER -> applyPhone(session, draft, text);
 			case SMS_CAPABILITY -> applySmsCapability(draft, text);
-			case INITIAL_GREETING, FINAL_CONFIRMATION ->
+			case INITIAL_GREETING, FINAL_CONFIRMATION, OFFERING_SAME_DATE_SERVICE, CORRECTION_FIELD ->
 				throw new IllegalStateException("Guided capture is not the owner of step " + step);
 		};
 	}
