@@ -168,6 +168,14 @@ public class GuidedCaptureFlow {
 		if (parsed.get().isBefore(today)) {
 			return handleFailedAttempt(draft, CurrentStep.RESERVATION_DATE, CallerInputRetryMessage.RETRY_PAST_DATE);
 		}
+		if (draft.getCapturePurpose() == CapturePurpose.ALTERNATIVE_DATE
+				&& parsed.get().equals(draft.getReservationDate())) {
+			return handleFailedAttempt(draft, CurrentStep.RESERVATION_DATE,
+				CallerInputRetryMessage.SAME_ALTERNATIVE_DATE);
+		}
+		if (draft.getCapturePurpose() == CapturePurpose.ALTERNATIVE_DATE) {
+			draft.setAlternativeDatesUsed(draft.getAlternativeDatesUsed() + 1);
+		}
 		draft.setReservationDate(parsed.get());
 		draft.clearAttemptsAndFailures();
 		return revalidateAfterDateOrTimeChange(session, draft, CurrentStep.ARRIVAL_TIME);

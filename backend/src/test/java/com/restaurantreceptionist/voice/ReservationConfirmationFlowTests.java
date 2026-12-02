@@ -11,6 +11,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.Optional;
@@ -26,6 +27,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import com.restaurantreceptionist.availability.AvailabilityService;
 import com.restaurantreceptionist.availability.CapacitySummary;
 import com.restaurantreceptionist.availability.SameDateAlternativeResult;
+import com.restaurantreceptionist.config.ClockConfiguration;
 import com.restaurantreceptionist.notifications.SmsEligibility;
 import com.restaurantreceptionist.reservations.ConfirmedReservationCommand;
 import com.restaurantreceptionist.reservations.DiningSession;
@@ -39,6 +41,7 @@ class ReservationConfirmationFlowTests {
 	private static final UUID SESSION_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
 
 	private static final LocalDate DATE = LocalDate.of(2027, 5, 20);
+	private static final Clock CLOCK = clockAt(LocalDate.of(2027, 5, 19), LocalTime.of(12, 0));
 
 	private static final CaptureResult.Prompt DATE_PROMPT = new CaptureResult.Prompt("¿Para qué día?");
 
@@ -72,7 +75,7 @@ class ReservationConfirmationFlowTests {
 	@BeforeEach
 	void setUp() {
 		flow = new ReservationConfirmationFlow(draftRepository, availabilityService, reservationCreationService,
-			voiceCallSessionService, guidedCaptureFlow, eventPublisher);
+			voiceCallSessionService, guidedCaptureFlow, eventPublisher, CLOCK);
 		session = VoiceCallSession.create("call-uuid", null);
 		draft = completeDraft();
 	}
@@ -99,7 +102,32 @@ class ReservationConfirmationFlowTests {
 		var result = flow.startAlternative(session);
 
 		assertThat(result).isEqualTo(new CaptureResult.Prompt("Podemos buscar otra fecha. ¿Para qué día?"));
-		assertThat(draft.getAlternativeDatesUsed()).isEqualTo(1);
+		assertThat(draft.getAlternativeDatesUsed()).isZero();
+	}
+
+	@Test
+	void startAlternativeSkipsLunchWhenItsLastArrivalTimeHasPassedToday() {
+		givenDraft();
+		flow = flowAt(clockAt(DATE, LocalTime.of(18, 0)));
+		when(guidedCaptureFlow.resumeCapture(session, CapturePurpose.ALTERNATIVE_DATE)).thenReturn(DATE_PROMPT);
+
+		var result = flow.startAlternative(session);
+
+		assertThat(result).isEqualTo(new CaptureResult.Prompt("Podemos buscar otra fecha. ¿Para qué día?"));
+		assertThat(draft.getAlternativeDatesUsed()).isZero();
+		verifyNoInteractions(availabilityService);
+	}
+
+	@Test
+	void startAlternativeDoesNotOfferAServiceOnAnExpiredReservationDate() {
+		givenDraft();
+		flow = flowAt(clockAt(DATE.plusDays(1), LocalTime.of(10, 0)));
+		when(guidedCaptureFlow.resumeCapture(session, CapturePurpose.ALTERNATIVE_DATE)).thenReturn(DATE_PROMPT);
+
+		var result = flow.startAlternative(session);
+
+		assertThat(result).isEqualTo(new CaptureResult.Prompt("Podemos buscar otra fecha. ¿Para qué día?"));
+		verifyNoInteractions(availabilityService);
 	}
 
 	@Test
@@ -111,7 +139,7 @@ class ReservationConfirmationFlowTests {
 		flow.startAlternative(session);
 
 		verify(availabilityService, never()).findSameDateAlternative(any(), any(), anyInt());
-		assertThat(draft.getAlternativeDatesUsed()).isEqualTo(1);
+		assertThat(draft.getAlternativeDatesUsed()).isZero();
 	}
 
 	@Test
@@ -145,6 +173,22 @@ class ReservationConfirmationFlowTests {
 		when(guidedCaptureFlow.resumeCapture(session, CapturePurpose.ALTERNATIVE_TIME)).thenReturn(timePrompt);
 
 		assertThat(flow.handleAlternative(session, new CallerInput.Speech("Sí, de acuerdo"))).isEqualTo(timePrompt);
+	}
+
+	@Test
+	void acceptanceAfterTheOfferedServiceWindowClosesAsksForAnotherDate() {
+		givenDraft();
+		flow = flowAt(clockAt(DATE, LocalTime.of(15, 59)));
+		givenOtherService(new SameDateAlternativeResult.Available(CapacitySummary.fromOccupied(DiningSession.LUNCH, 0)));
+		flow.startAlternative(session);
+		flow = flowAt(clockAt(DATE, LocalTime.of(16, 0)));
+		when(guidedCaptureFlow.resumeCapture(session, CapturePurpose.ALTERNATIVE_DATE)).thenReturn(DATE_PROMPT);
+
+		var result = flow.handleAlternative(session, new CallerInput.Speech("sí"));
+
+		assertThat(result).isEqualTo(new CaptureResult.Prompt("Podemos buscar otra fecha. ¿Para qué día?"));
+		verify(guidedCaptureFlow, never()).resumeCapture(session, CapturePurpose.ALTERNATIVE_TIME);
+		assertThat(draft.getAlternativeDatesUsed()).isZero();
 	}
 
 	@Test
@@ -446,5 +490,15 @@ class ReservationConfirmationFlowTests {
 		draft.setPhoneNumber("+34600111222");
 		draft.setSmsCapability(SmsEligibility.CAN_RECEIVE_SMS);
 		return draft;
+	}
+
+	private ReservationConfirmationFlow flowAt(Clock clock) {
+		return new ReservationConfirmationFlow(draftRepository, availabilityService, reservationCreationService,
+			voiceCallSessionService, guidedCaptureFlow, eventPublisher, clock);
+	}
+
+	private static Clock clockAt(LocalDate date, LocalTime time) {
+		return Clock.fixed(date.atTime(time).atZone(ClockConfiguration.RESTAURANT_ZONE).toInstant(),
+			ClockConfiguration.RESTAURANT_ZONE);
 	}
 }

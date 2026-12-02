@@ -602,7 +602,35 @@ class GuidedCaptureFlowTests {
 		assertThat(result).isEqualTo(new CaptureResult.SummaryReady());
 		assertThat(draft.getArrivalTime()).isEqualTo(LocalTime.parse("21:00"));
 		assertThat(draft.getPartySize()).isEqualTo((short) 4);
+		assertThat(draft.getAlternativeDatesUsed()).isEqualTo(1);
 		verify(availabilityService).checkPartyFit(newDate, LocalTime.parse("21:00"), 4);
+	}
+
+	@Test
+	void repeatingTheCurrentDateDoesNotConsumeAnAlternativeDate() {
+		var session = atStep(CurrentStep.OFFERING_SAME_DATE_SERVICE);
+		var draft = VoiceReservationDraft.create(SESSION_ID);
+		var currentDate = LocalDate.parse("2027-05-15");
+		var newDate = LocalDate.parse("2027-05-16");
+		draft.setReservationDate(currentDate);
+		draft.setArrivalTime(LocalTime.parse("21:00"));
+		draft.setPartySize((short) 4);
+		when(draftRepository.findBySessionId(any())).thenReturn(Optional.of(draft));
+		when(availabilityService.checkPartyFit(newDate, LocalTime.parse("21:00"), 4))
+			.thenReturn(new PartyFitResult.Fits(CapacitySummary.fromOccupied(DiningSession.DINNER, 0)));
+
+		flow.resumeCapture(session, CapturePurpose.ALTERNATIVE_DATE);
+		var repeated = flow.captureField(session, new CallerInput.Speech("2027-05-15"));
+
+		assertThat(repeated).isEqualTo(new CaptureResult.Prompt(
+			CallerInputRetryMessage.SAME_ALTERNATIVE_DATE.text() + " " + CurrentStep.RESERVATION_DATE.getPrompt()));
+		assertThat(draft.getAlternativeDatesUsed()).isZero();
+		assertThat(draft.getStepAttempts()).isEqualTo(1);
+		assertThat(draft.getReservationDate()).isEqualTo(currentDate);
+
+		flow.captureField(session, new CallerInput.Speech("2027-05-16"));
+		assertThat(draft.getAlternativeDatesUsed()).isEqualTo(1);
+		assertThat(draft.getReservationDate()).isEqualTo(newDate);
 	}
 
 	private static VoiceCallSession newSession() {

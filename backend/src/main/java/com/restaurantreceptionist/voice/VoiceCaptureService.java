@@ -67,8 +67,8 @@ public class VoiceCaptureService {
 			return terminalNcco();
 		}
 		if (!Objects.equals(turnId, session.getCurrentTurnId())) {
-			log.info("Voice input for stale turn token ignored; re-issuing current prompt (category=REPLAY, uuid={}, turnId={})",
-				session.getUuid(), turnId);
+			log.info("Voice input for stale turn token ignored; re-issuing current prompt (category=REPLAY, uuid={})",
+				session.getUuid());
 			return nccoBuilder.prompt(currentPrompt(session), session.getCurrentTurnId());
 		}
 		return emit(session, dispatch(session, input));

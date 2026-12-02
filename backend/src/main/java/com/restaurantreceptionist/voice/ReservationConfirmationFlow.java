@@ -1,5 +1,8 @@
 package com.restaurantreceptionist.voice;
 
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.Objects;
 
 import org.slf4j.Logger;
@@ -38,14 +41,16 @@ public class ReservationConfirmationFlow {
 	private final VoiceCallSessionService voiceCallSessionService;
 	private final GuidedCaptureFlow guidedCaptureFlow;
 	private final ApplicationEventPublisher eventPublisher;
+	private final Clock clock;
 
-	public ReservationConfirmationFlow(VoiceReservationDraftRepository draftRepository, AvailabilityService availabilityService, ReservationCreationService reservationCreationService, VoiceCallSessionService voiceCallSessionService, GuidedCaptureFlow guidedCaptureFlow, ApplicationEventPublisher eventPublisher) {
+	public ReservationConfirmationFlow(VoiceReservationDraftRepository draftRepository, AvailabilityService availabilityService, ReservationCreationService reservationCreationService, VoiceCallSessionService voiceCallSessionService, GuidedCaptureFlow guidedCaptureFlow, ApplicationEventPublisher eventPublisher, Clock clock) {
 		this.draftRepository = draftRepository;
 		this.availabilityService = availabilityService;
 		this.reservationCreationService = reservationCreationService;
 		this.voiceCallSessionService = voiceCallSessionService;
 		this.guidedCaptureFlow = guidedCaptureFlow;
 		this.eventPublisher = eventPublisher;
+		this.clock = clock;
 	}
 
 	public CaptureResult startConfirmation(VoiceCallSession session) {
@@ -104,7 +109,9 @@ public class ReservationConfirmationFlow {
 			case CallerInput.NoInput ignored ->
 				retryAfterCallerAttempt(draft, CallerInputRetryMessage.RETRY_CONFIRMATION, offer(draft));
 			case CallerInput.Speech(String text) -> switch (OfferAnswer.classify(text)) {
-				case ACCEPT -> guidedCaptureFlow.resumeCapture(session, CapturePurpose.ALTERNATIVE_TIME);
+				case ACCEPT -> hasFutureArrivalTime(draft.getReservationDate(), fullService(draft).opposite())
+					? guidedCaptureFlow.resumeCapture(session, CapturePurpose.ALTERNATIVE_TIME)
+					: nextAlternative(session, draft, true);
 				case DECLINE -> nextAlternative(session, draft, true);
 				case REFUSE -> new CaptureResult.EndedWithoutReservation(ConfirmationFlowMessage.REFUSED.text());
 				case NOT_UNDERSTOOD ->
@@ -182,6 +189,7 @@ public class ReservationConfirmationFlow {
 
 	private CaptureResult nextAlternative(VoiceCallSession session, VoiceReservationDraft draft, boolean otherServiceAlreadyOffered) {
 		boolean otherServiceAvailable = !otherServiceAlreadyOffered
+			&& hasFutureArrivalTime(draft.getReservationDate(), fullService(draft).opposite())
 			&& availabilityService.findSameDateAlternative(draft.getReservationDate(), fullService(draft),
 			draft.getPartySize()) instanceof SameDateAlternativeResult.Available;
 
@@ -194,12 +202,24 @@ public class ReservationConfirmationFlow {
 				yield new CaptureResult.Prompt(offer(draft));
 			}
 			case ASK_FOR_ANOTHER_DATE -> {
-				draft.setAlternativeDatesUsed(draft.getAlternativeDatesUsed() + 1);
 				yield prefixed(ConfirmationFlowMessage.ANOTHER_DATE.text(),
 					guidedCaptureFlow.resumeCapture(session, CapturePurpose.ALTERNATIVE_DATE));
 			}
 			case END_CALL -> new CaptureResult.EndedWithoutReservation(ConfirmationFlowMessage.NO_ALTERNATIVE_LEFT.text());
 		};
+	}
+
+	private boolean hasFutureArrivalTime(LocalDate date, DiningSession service) {
+		LocalDate today = LocalDate.now(clock);
+		if (date.isBefore(today)) {
+			return false;
+		}
+		if (date.isAfter(today)) {
+			return true;
+		}
+		LocalTime lastArrival = service == DiningSession.LUNCH
+			? ArrivalWindows.LUNCH_END : ArrivalWindows.DINNER_END;
+		return LocalTime.now(clock).isBefore(lastArrival);
 	}
 
 	private static CaptureResult retryAfterCallerAttempt(VoiceReservationDraft draft, CallerInputRetryMessage message, String question) {
