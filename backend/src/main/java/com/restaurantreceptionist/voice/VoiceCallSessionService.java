@@ -146,6 +146,7 @@ public class VoiceCallSessionService {
 		if (!session.markCompleted(reservationId, Instant.now(clock))) {
 			throw new VoiceCallSessionNotActiveException(session.getUuid());
 		}
+		deleteDraft(session);
 		repository.flush();
 		log.info("Call session completed with reservation (uuid={}, reservationId={})", session.getUuid(), reservationId);
 	}

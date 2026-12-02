@@ -242,6 +242,7 @@ class VoiceCallSessionServiceTests {
 		assertThat(session.getReservationId()).isEqualTo(reservationId);
 		assertThat(session.getTerminalAt()).isEqualTo(NOW);
 		verify(repository).flush();
+		verify(draftRepository).deleteBySessionId(any());
 	}
 
 	@Test
@@ -255,5 +256,6 @@ class VoiceCallSessionServiceTests {
 
 		assertThat(session.getReservationId()).isNull();
 		verify(repository, never()).flush();
+		verify(draftRepository, never()).deleteBySessionId(any());
 	}
 }

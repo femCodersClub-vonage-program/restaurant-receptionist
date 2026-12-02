@@ -32,7 +32,7 @@ class VoiceFailureMessageTests {
 	@ParameterizedTest
 	@EnumSource(VoiceFailureMessage.class)
 	void everyMessageBecomesASpanishTalkAction(VoiceFailureMessage message) {
-		Ncco expected = new Ncco("talk", message.text(), "es-ES");
+		var expected = new NccoAction.Talk(message.text(), "es-ES");
 
 		assertThat(message.toNcco()).isEqualTo(expected);
 	}
