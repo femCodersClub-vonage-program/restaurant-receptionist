@@ -287,6 +287,49 @@ class ReservationConfirmationFlowTests {
 	}
 
 	@Test
+	void aRecognisedFieldHandsTheCorrectionToGuidedCaptureWithoutCountingTheRoundYet() {
+		givenDraft();
+		var datePrompt = new CaptureResult.Prompt("¿Para qué día?");
+		when(guidedCaptureFlow.resumeCorrection(session, ReservationField.RESERVATION_DATE)).thenReturn(datePrompt);
+
+		assertThat(flow.handleCorrectionField(session, new CallerInput.Speech("La fecha."))).isEqualTo(datePrompt);
+		assertThat(draft.getCorrectionRoundsUsed()).isZero();
+		assertThat(draft.getStepAttempts()).isZero();
+	}
+
+	@Test
+	void refusingWhileChoosingAFieldEndsWithoutReservation() {
+		givenDraft();
+
+		assertThat(flow.handleCorrectionField(session, new CallerInput.Speech("ya no quiero")))
+			.isEqualTo(new CaptureResult.EndedWithoutReservation(ConfirmationFlowMessage.REFUSED.text()));
+		verifyNoInteractions(guidedCaptureFlow);
+	}
+
+	@Test
+	void unrecognisedFieldsRetryWithAnOpenQuestionAndEndOnTheThirdAttempt() {
+		givenDraft();
+		var question = ConfirmationFlowMessage.ASK_CORRECTION_FIELD.text();
+
+		assertThat(flow.handleCorrectionField(session, new CallerInput.Speech("el número"))).isEqualTo(
+			new CaptureResult.Prompt(CallerInputRetryMessage.RETRY_STEP.text() + " " + question));
+		flow.handleCorrectionField(session, new CallerInput.NoInput());
+
+		assertThat(flow.handleCorrectionField(session, new CallerInput.Speech("nombre y apellidos")))
+			.isEqualTo(new CaptureResult.EndedWithoutReservation(CallerInputRetryMessage.END_CALL.text()));
+		verifyNoInteractions(guidedCaptureFlow);
+	}
+
+	@Test
+	void providerErrorsWhileChoosingAFieldConsumeNoAttempt() {
+		givenDraft();
+
+		assertThat(flow.handleCorrectionField(session, new CallerInput.ProviderError())).isEqualTo(new CaptureResult.Prompt(
+			VoiceFailureMessage.RETRY_STEP.text() + " " + ConfirmationFlowMessage.ASK_CORRECTION_FIELD.text()));
+		assertThat(draft.getStepAttempts()).isZero();
+	}
+
+	@Test
 	void refusingTheSummaryEndsWithoutCreatingAReservation() {
 		givenDraft();
 

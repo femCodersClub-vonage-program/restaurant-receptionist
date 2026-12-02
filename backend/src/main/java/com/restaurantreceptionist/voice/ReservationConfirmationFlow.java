@@ -73,6 +73,22 @@ public class ReservationConfirmationFlow {
 		};
 	}
 
+	public CaptureResult handleCorrectionField(VoiceCallSession session, CallerInput input) {
+		VoiceReservationDraft draft = requireDraft(session);
+		String question = ConfirmationFlowMessage.ASK_CORRECTION_FIELD.text();
+		return switch (input) {
+			case CallerInput.ProviderError ignored ->
+				retryAfterTechnicalFailure(draft, VoiceFailureMessage.RETRY_STEP, question);
+			case CallerInput.NoInput ignored ->
+				retryAfterCallerAttempt(draft, CallerInputRetryMessage.RETRY_STEP, question);
+			case CallerInput.Speech(String text) when ReadbackAnswer.classify(text) == ReadbackAnswer.REFUSE ->
+				new CaptureResult.EndedWithoutReservation(ConfirmationFlowMessage.REFUSED.text());
+			case CallerInput.Speech(String text) -> CorrectionFieldAnswer.classify(text)
+				.map(field -> guidedCaptureFlow.resumeCorrection(session, field))
+				.orElseGet(() -> retryAfterCallerAttempt(draft, CallerInputRetryMessage.RETRY_STEP, question));
+		};
+	}
+
 	public CaptureResult startAlternative(VoiceCallSession session) {
 		VoiceReservationDraft draft = requireDraft(session);
 		consumeCorrectionRound(draft);
