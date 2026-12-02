@@ -1,10 +1,11 @@
 package com.restaurantreceptionist.voice;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
-import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.LocalDate;
@@ -25,7 +26,9 @@ import com.restaurantreceptionist.availability.SameDateAlternativeResult;
 import com.restaurantreceptionist.notifications.SmsEligibility;
 import com.restaurantreceptionist.reservations.ConfirmedReservationCommand;
 import com.restaurantreceptionist.reservations.DiningSession;
+import com.restaurantreceptionist.reservations.ReservationCreationResult;
 import com.restaurantreceptionist.reservations.ReservationCreationService;
+import com.restaurantreceptionist.reservations.ReservationField;
 
 @ExtendWith(MockitoExtension.class)
 class ReservationConfirmationFlowTests {
@@ -35,6 +38,9 @@ class ReservationConfirmationFlowTests {
 	private static final LocalDate DATE = LocalDate.of(2027, 5, 20);
 
 	private static final CaptureResult.Prompt DATE_PROMPT = new CaptureResult.Prompt("¿Para qué día?");
+
+	private static final ConfirmedReservationCommand COMMAND = new ConfirmedReservationCommand(
+		"Lucía", "Martín Gómez", "+34600111222", DATE, LocalTime.of(21, 0), 4);
 
 	@Mock
 	private VoiceReservationDraftRepository draftRepository;
@@ -192,8 +198,7 @@ class ReservationConfirmationFlowTests {
 
 		var result = flow.startConfirmation(session);
 
-		assertThat(result).isEqualTo(new CaptureResult.Prompt(ConfirmationReadback.text(new ConfirmedReservationCommand(
-			"Lucía", "Martín Gómez", "+34600111222", LocalDate.of(2027, 5, 20), LocalTime.of(21, 0), 4))));
+		assertThat(result).isEqualTo(new CaptureResult.Prompt(ConfirmationReadback.text(COMMAND)));
 		assertThat(session.getCurrentStep()).isEqualTo(CurrentStep.FINAL_CONFIRMATION);
 		assertThat(draft.getStepAttempts()).isZero();
 		assertThat(draft.getConsecutiveTechnicalFailures()).isZero();
@@ -221,6 +226,135 @@ class ReservationConfirmationFlowTests {
 		assertThat(draft.getCorrectionRoundsUsed()).isZero();
 	}
 
+	@Test
+	void confirmingCreatesTheReservationCompletesTheCallAndPublishesOneEvent() {
+		givenDraft();
+		var reservationId = UUID.randomUUID();
+		when(reservationCreationService.create(COMMAND))
+			.thenReturn(new ReservationCreationResult.Created(reservationId, DiningSession.DINNER));
+
+		var result = flow.handleConfirmation(session, new CallerInput.Speech("Sí, son correctos."));
+
+		assertThat(result).isEqualTo(new CaptureResult.Completed(ConfirmationFlowMessage.CONFIRMED.text()));
+		verify(voiceCallSessionService).completeWithReservation(session, reservationId);
+		verify(eventPublisher).publishEvent(new TelephoneReservationConfirmed(reservationId, SmsEligibility.CAN_RECEIVE_SMS));
+	}
+
+	@Test
+	void confirmingWithoutAnSmsAnswerPublishesUnknownEligibility() {
+		givenDraft();
+		draft.setSmsCapability(null);
+		var reservationId = UUID.randomUUID();
+		when(reservationCreationService.create(COMMAND))
+			.thenReturn(new ReservationCreationResult.Created(reservationId, DiningSession.DINNER));
+
+		flow.handleConfirmation(session, new CallerInput.Speech("confirmo"));
+
+		verify(eventPublisher).publishEvent(new TelephoneReservationConfirmed(reservationId, SmsEligibility.UNKNOWN));
+	}
+
+	@Test
+	void capacityLostAtFinalValidationOffersAlternativesWithoutCompletingTheCall() {
+		givenDraft();
+		when(reservationCreationService.create(COMMAND)).thenReturn(
+			new ReservationCreationResult.InsufficientCapacity(CapacitySummary.fromOccupied(DiningSession.DINNER, 28), 4));
+		givenOtherService(new SameDateAlternativeResult.Available(CapacitySummary.fromOccupied(DiningSession.LUNCH, 0)));
+
+		var result = flow.handleConfirmation(session, new CallerInput.Speech("sí"));
+
+		assertThat(result).isEqualTo(new CaptureResult.Prompt(SameDateOfferQuestion.text(DiningSession.DINNER, 4)));
+		verifyNoInteractions(voiceCallSessionService, eventPublisher);
+	}
+
+	@Test
+	void askingForACorrectionAsksWhichField() {
+		givenDraft();
+
+		var result = flow.handleConfirmation(session, new CallerInput.Speech("quiero cambiar algo"));
+
+		assertThat(result).isEqualTo(new CaptureResult.Prompt(ConfirmationFlowMessage.ASK_CORRECTION_FIELD.text()));
+		assertThat(session.getCurrentStep()).isEqualTo(CurrentStep.CORRECTION_FIELD);
+		verifyNoInteractions(reservationCreationService);
+	}
+
+	@Test
+	void aThirdCorrectionRoundEndsWithoutReservation() {
+		givenDraft();
+		draft.setCorrectionRoundsUsed(ReservationConfirmationFlow.MAX_CORRECTION_ROUNDS);
+
+		assertThat(flow.handleConfirmation(session, new CallerInput.Speech("no")))
+			.isEqualTo(new CaptureResult.EndedWithoutReservation(ConfirmationFlowMessage.CORRECTIONS_EXHAUSTED.text()));
+	}
+
+	@Test
+	void refusingTheSummaryEndsWithoutCreatingAReservation() {
+		givenDraft();
+
+		assertThat(flow.handleConfirmation(session, new CallerInput.Speech("cancelar")))
+			.isEqualTo(new CaptureResult.EndedWithoutReservation(ConfirmationFlowMessage.REFUSED.text()));
+		verifyNoInteractions(reservationCreationService);
+	}
+
+	@Test
+	void unclearAnswersToTheSummaryNeverCreateAndEndOnTheThirdAttempt() {
+		givenDraft();
+
+		assertThat(flow.handleConfirmation(session, new CallerInput.Speech("vale"))).isEqualTo(new CaptureResult.Prompt(
+			CallerInputRetryMessage.RETRY_CONFIRMATION.text() + " " + ConfirmationReadback.text(COMMAND)));
+		flow.handleConfirmation(session, new CallerInput.NoInput());
+
+		assertThat(flow.handleConfirmation(session, new CallerInput.Speech("sí, pero la hora no")))
+			.isEqualTo(new CaptureResult.EndedWithoutReservation(CallerInputRetryMessage.END_CALL.text()));
+		verifyNoInteractions(reservationCreationService);
+	}
+
+	@Test
+	void providerErrorsAtTheSummaryRepeatItOnceWithoutConsumingAnAttempt() {
+		givenDraft();
+
+		assertThat(flow.handleConfirmation(session, new CallerInput.ProviderError())).isEqualTo(new CaptureResult.Prompt(
+			VoiceFailureMessage.RETRY_CONFIRMATION.text() + " " + ConfirmationReadback.text(COMMAND)));
+		assertThat(draft.getStepAttempts()).isZero();
+
+		assertThat(flow.handleConfirmation(session, new CallerInput.ProviderError()))
+			.isEqualTo(new CaptureResult.EndedWithoutReservation(VoiceFailureMessage.END_CALL.text()));
+		verifyNoInteractions(reservationCreationService);
+	}
+
+	@Test
+	void anExpiredArrivalTimeIsCapturedAgainWithoutConsumingACorrectionRound() {
+		givenDraft();
+		draft.setCorrectionRoundsUsed(ReservationConfirmationFlow.MAX_CORRECTION_ROUNDS);
+		when(reservationCreationService.create(COMMAND)).thenReturn(new ReservationCreationResult.InvalidData(
+			ReservationField.ARRIVAL_TIME, ReservationCreationResult.InvalidData.Reason.TIME_NOT_IN_FUTURE));
+		when(guidedCaptureFlow.resumeCorrection(session, ReservationField.ARRIVAL_TIME))
+			.thenReturn(new CaptureResult.Prompt("¿A qué hora?"));
+
+		var result = flow.handleConfirmation(session, new CallerInput.Speech("sí"));
+
+		assertThat(result).isEqualTo(
+			new CaptureResult.Prompt(CallerInputRetryMessage.RETRY_TODAY_PAST_HOUR.text() + " ¿A qué hora?"));
+
+		// The guided capture applies the new time and hands back the summary.
+		draft.setCapturePurpose(CapturePurpose.CORRECTION);
+		flow.startConfirmation(session);
+
+		assertThat(draft.getCorrectionRoundsUsed()).isEqualTo(ReservationConfirmationFlow.MAX_CORRECTION_ROUNDS);
+		verifyNoInteractions(voiceCallSessionService, eventPublisher);
+	}
+
+	@Test
+	void anUnexpectedValidationFailureEndsTheCallWithoutReservation() {
+		givenDraft();
+		when(reservationCreationService.create(COMMAND)).thenReturn(new ReservationCreationResult.InvalidData(
+			ReservationField.PHONE_NUMBER, ReservationCreationResult.InvalidData.Reason.INVALID_FORMAT));
+
+		var result = flow.handleConfirmation(session, new CallerInput.Speech("sí"));
+
+		assertThat(result).isEqualTo(new CaptureResult.EndedWithoutReservation(VoiceFailureMessage.END_CALL.text()));
+		verifyNoInteractions(voiceCallSessionService, eventPublisher, guidedCaptureFlow);
+	}
+
 	private void givenDraft() {
 		when(draftRepository.findBySessionId(any())).thenReturn(Optional.of(draft));
 	}
@@ -231,7 +365,7 @@ class ReservationConfirmationFlowTests {
 
 	private static VoiceReservationDraft completeDraft() {
 		var draft = VoiceReservationDraft.create(SESSION_ID);
-		draft.setReservationDate(LocalDate.of(2027, 5, 20));
+		draft.setReservationDate(DATE);
 		draft.setArrivalTime(LocalTime.of(21, 0));
 		draft.setPartySize((short) 4);
 		draft.setFirstName("Lucía");

@@ -1,5 +1,9 @@
 package com.restaurantreceptionist.voice;
 
+import java.util.Objects;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -8,9 +12,12 @@ import org.springframework.transaction.annotation.Transactional;
 import com.restaurantreceptionist.availability.AvailabilityService;
 import com.restaurantreceptionist.availability.ArrivalWindows;
 import com.restaurantreceptionist.availability.SameDateAlternativeResult;
+import com.restaurantreceptionist.notifications.SmsEligibility;
 import com.restaurantreceptionist.reservations.ConfirmedReservationCommand;
 import com.restaurantreceptionist.reservations.DiningSession;
+import com.restaurantreceptionist.reservations.ReservationCreationResult;
 import com.restaurantreceptionist.reservations.ReservationCreationService;
+import com.restaurantreceptionist.reservations.ReservationField;
 
 /**
  * Final confirmation and same-date alternative flow of the telephone reservation (#37).
@@ -20,6 +27,11 @@ import com.restaurantreceptionist.reservations.ReservationCreationService;
 @Service
 @Transactional(propagation = Propagation.MANDATORY)
 public class ReservationConfirmationFlow {
+
+	static final int MAX_CORRECTION_ROUNDS = 2;
+
+	private static final Logger log = LoggerFactory.getLogger(ReservationConfirmationFlow.class);
+
 	private final VoiceReservationDraftRepository draftRepository;
 	private final AvailabilityService availabilityService;
 	private final ReservationCreationService reservationCreationService;
@@ -27,10 +39,7 @@ public class ReservationConfirmationFlow {
 	private final GuidedCaptureFlow guidedCaptureFlow;
 	private final ApplicationEventPublisher eventPublisher;
 
-	public ReservationConfirmationFlow(VoiceReservationDraftRepository draftRepository,
-									   AvailabilityService availabilityService, ReservationCreationService reservationCreationService,
-									   VoiceCallSessionService voiceCallSessionService, GuidedCaptureFlow guidedCaptureFlow,
-									   ApplicationEventPublisher eventPublisher) {
+	public ReservationConfirmationFlow(VoiceReservationDraftRepository draftRepository, AvailabilityService availabilityService, ReservationCreationService reservationCreationService, VoiceCallSessionService voiceCallSessionService, GuidedCaptureFlow guidedCaptureFlow, ApplicationEventPublisher eventPublisher) {
 		this.draftRepository = draftRepository;
 		this.availabilityService = availabilityService;
 		this.reservationCreationService = reservationCreationService;
@@ -45,6 +54,23 @@ public class ReservationConfirmationFlow {
 		draft.clearAttemptsAndFailures();
 		session.setCurrentStep(CurrentStep.FINAL_CONFIRMATION);
 		return new CaptureResult.Prompt(readback(draft));
+	}
+
+	public CaptureResult handleConfirmation(VoiceCallSession session, CallerInput input) {
+		VoiceReservationDraft draft = requireDraft(session);
+		return switch (input) {
+			case CallerInput.ProviderError ignored ->
+				retryAfterTechnicalFailure(draft, VoiceFailureMessage.RETRY_CONFIRMATION, readback(draft));
+			case CallerInput.NoInput ignored ->
+				retryAfterCallerAttempt(draft, CallerInputRetryMessage.RETRY_CONFIRMATION, readback(draft));
+			case CallerInput.Speech(String text) -> switch (ReadbackAnswer.classify(text)) {
+				case CONFIRM -> confirm(session, draft);
+				case CORRECT -> askCorrectionField(session, draft);
+				case REFUSE -> new CaptureResult.EndedWithoutReservation(ConfirmationFlowMessage.REFUSED.text());
+				case NOT_UNDERSTOOD ->
+					retryAfterCallerAttempt(draft, CallerInputRetryMessage.RETRY_CONFIRMATION, readback(draft));
+			};
+		};
 	}
 
 	public CaptureResult startAlternative(VoiceCallSession session) {
@@ -78,8 +104,53 @@ public class ReservationConfirmationFlow {
 		}
 	}
 
-	private CaptureResult nextAlternative(VoiceCallSession session, VoiceReservationDraft draft,
-										  boolean otherServiceAlreadyOffered) {
+	private CaptureResult confirm(VoiceCallSession session, VoiceReservationDraft draft) {
+		SmsEligibility smsEligibility = Objects.requireNonNullElse(draft.getSmsCapability(), SmsEligibility.UNKNOWN);
+		return switch (reservationCreationService.create(command(draft))) {
+			case ReservationCreationResult.Created created -> {
+				voiceCallSessionService.completeWithReservation(session, created.reservationId());
+				eventPublisher.publishEvent(new TelephoneReservationConfirmed(created.reservationId(), smsEligibility));
+				yield new CaptureResult.Completed(ConfirmationFlowMessage.CONFIRMED.text());
+			}
+			case ReservationCreationResult.InsufficientCapacity ignored -> startAlternative(session);
+			case ReservationCreationResult.InvalidData invalid -> afterInvalidData(session, draft, invalid);
+		};
+	}
+
+	private static CaptureResult askCorrectionField(VoiceCallSession session, VoiceReservationDraft draft) {
+		if (draft.getCorrectionRoundsUsed() >= MAX_CORRECTION_ROUNDS) {
+			return new CaptureResult.EndedWithoutReservation(ConfirmationFlowMessage.CORRECTIONS_EXHAUSTED.text());
+		}
+		draft.clearAttemptsAndFailures();
+		session.setCurrentStep(CurrentStep.CORRECTION_FIELD);
+		return new CaptureResult.Prompt(ConfirmationFlowMessage.ASK_CORRECTION_FIELD.text());
+	}
+
+	private CaptureResult afterInvalidData(VoiceCallSession session, VoiceReservationDraft draft, ReservationCreationResult.InvalidData invalid) {
+		return switch (invalid.reason()) {
+			case PAST_DATE ->
+				recaptureExpiredValue(session, draft, invalid.field(), CallerInputRetryMessage.RETRY_PAST_DATE);
+			case TIME_NOT_IN_FUTURE ->
+				recaptureExpiredValue(session, draft, invalid.field(), CallerInputRetryMessage.RETRY_TODAY_PAST_HOUR);
+			case MISSING, INVALID_FORMAT, OUTSIDE_ARRIVAL_WINDOW, OUT_OF_RANGE -> {
+				log.warn("Final validation rejected a captured field; ending the call without a reservation (uuid={}, field={}, reason={})",
+					session.getUuid(), invalid.field(), invalid.reason());
+				yield new CaptureResult.EndedWithoutReservation(VoiceFailureMessage.END_CALL.text());
+			}
+		};
+	}
+
+	/**
+	 * Captures again a value that expired while the call was in progress (RN-03).
+	 *
+	 * <p>The caller did not ask for this change, so it must not consume a correction round (RN-04). The round is credited here and taken back by {@link #consumeCorrectionRound} when the new value is applied, so the counter may be -1 between turns.</p>
+	 */
+	private CaptureResult recaptureExpiredValue(VoiceCallSession session, VoiceReservationDraft draft, ReservationField field, CallerInputRetryMessage reason) {
+		draft.setCorrectionRoundsUsed(draft.getCorrectionRoundsUsed() - 1);
+		return prefixed(reason.text(), guidedCaptureFlow.resumeCorrection(session, field));
+	}
+
+	private CaptureResult nextAlternative(VoiceCallSession session, VoiceReservationDraft draft, boolean otherServiceAlreadyOffered) {
 		boolean otherServiceAvailable = !otherServiceAlreadyOffered
 			&& availabilityService.findSameDateAlternative(draft.getReservationDate(), fullService(draft),
 			draft.getPartySize()) instanceof SameDateAlternativeResult.Available;
