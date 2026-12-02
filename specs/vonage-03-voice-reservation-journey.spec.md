@@ -1,7 +1,7 @@
 # Spec: Guided telephone reservation journey
 
 > Related issues: [#35](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/35), [#36](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/36), [#37](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/37)
-> Status: #35 implemented (PR #57); #36 implemented (PR #64); #37 implemented in PR #60, pending review and merge.
+> Status: #35 implemented (PR #57); #36 implemented (PR #64); #37 merged into `develop` in [PR #60](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/pull/60).
 > Last updated: 2026-12-02
 
 ---
@@ -21,7 +21,7 @@ Connect a guided Voice flow to the existing reservation services. Capture and va
 | [#56](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/56) | Provide the shared signature verifier for incoming Vonage Voice webhooks. | Integrated and tested by #35. |
 | [#35](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/35) | Handle an incoming call, maintain the minimal call session, and deduplicate repeated events. | Implemented (PR #57): separate Voice controller, `POST` answer/event routes, greeting-only `es-ES` NCCO, PostgreSQL session keyed by call-leg `uuid` with `V3`, 20-minute expiry, 30-day retention with batched cleanup, and the shared #56 verifier (integrated and tested). |
 | [#36](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/36) | Ask for the required fields, validate them, handle silence/invalid input, three attempts per field, and one-field correction. | Implemented (PR #64): `/input` capture, draft storage, retry handling, and the agreed handoff to #37. |
-| [#37](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/37) | Read back details, require affirmative confirmation, call #7 for atomic creation, and use #19 for the same-date alternative when needed. | Implemented in PR #60 on top of merged #36. Review and merge remain pending; automated and manual verification are distinguished below. |
+| [#37](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/37) | Read back details, require affirmative confirmation, call #7 for atomic creation, and use #19 for the same-date alternative when needed. | Merged into `develop` in [PR #60](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/pull/60). Automated and manual verification are distinguished below. |
 
 The delivery map distinguishes prerequisites for starting each slice from integration requirements for closing it.
 
@@ -457,7 +457,7 @@ Every publicly exposed Voice endpoint requires the signed JWT enforced by the sh
 - [x] #56 provides the shared signature verifier; integrated and tested.
 - [x] #35 is implemented (PR #57); `V3` is merged.
 - [x] #53 owns migration `V2`; #36 owns `V4` (drafts + `ENDED_WITHOUT_RESERVATION`) and #37 owns `V5` (`reservation_id`).
-- [x] The #36 ↔ #37 handoff is agreed and implemented in PR #60 against merged #36; final review and merge remain pending.
-- [x] PR #60 connects the call session to the persisted reservation outcome and sets `COMPLETED` in automated PostgreSQL-backed tests; final review and merge remain pending.
+- [x] The #36 ↔ #37 handoff was implemented in PR #60 and merged into `develop`.
+- [x] PR #60 connects the call session to the persisted reservation outcome and verifies the `COMPLETED` state with automated PostgreSQL-backed tests.
 - [x] #36 includes the approved #35 follow-up: change the persistence-failure handler from `500` to `503` (the answer webhook retries on `429/503/504`, the event webhook on `429/502/503/504`), with tests and spec updates. Unexpected failures stay distinct, and retries are described as possible, not guaranteed.
 - Open questions outside #35: the exact retry/duplicate-delivery schedule. `/input` deduplication no longer depends on it: it uses the opaque per-turn token, not `timestamp` or `jti`.

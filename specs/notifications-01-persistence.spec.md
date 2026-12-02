@@ -3,7 +3,7 @@
 > Related issues: [#30](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/30), [#33](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/33), [#34](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/34)
 > Branch (#30): `feature/30-notification-persistence`
 > Branch (#34): `feature/34-messages-status-callbacks`
-> Status: #30 done in [PR #53](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/pull/53); #34 done in [PR #58](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/pull/58); #33 pending
+> Status: #30 merged in [PR #53](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/pull/53); #33 merged in [PR #63](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/pull/63); #34 merged in [PR #58](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/pull/58).
 > Last updated: 2026-11-30
 
 ---
@@ -22,7 +22,7 @@ Build the journey in bounded slices: persist notification state, request an elig
 | --- | --- | --- |
 | [#56](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/56) | Provide the shared signature verifier for incoming Vonage Messages status callbacks. | Done in [PR #59](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/pull/59); see [ADR-008](../docs/adr/008-verify-signed-vonage-webhooks.md). |
 | [#30](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/30) | Persist notification state, both no-request reasons, and correlation data. | Done in [PR #53](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/pull/53), following the [state and schema review](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/pull/53#issuecomment-7035156930). |
-| [#33](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/33) | Request one confirmation SMS after an eligible telephone reservation is confirmed and record the provider outcome. Eligibility and no-request handling follow #30; manual triggering remains later work. | The mentor approved the Messages v1 request, JWT authentication, and outcome rules. Use the notification UUID as `client_ref`. The telephone trigger depends on #37; verify the combined send-to-status journey in #38. |
+| [#33](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/33) | Request one confirmation SMS after an eligible telephone reservation is confirmed and record the provider outcome. Eligibility and no-request handling follow #30; manual triggering remains later work. | The request and outcome handling merged in [PR #63](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/pull/63), and the post-confirmation trigger merged with #37 in [PR #60](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/pull/60). Verify the combined send-to-status journey in #38. |
 | [#34](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/34) | Accept verified Messages status events and update the matching notification idempotently. | Done in [PR #58](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/pull/58), with the approved [status callback contract](#approved-status-callback-contract-34) and the shared verifier from #56. Verify the combined send-to-status journey in #38. |
 
 Each issue links back to this spec. The later slices do not expand #30.
@@ -250,4 +250,4 @@ Not applicable; no UI change.
 
 ## Notes
 
-PR #53 records the approved persistence design. The delivery map lists the remaining prerequisites for #33 and #34.
+PR #53 records the approved persistence design. The delivery map links the merged request and callback implementations.
