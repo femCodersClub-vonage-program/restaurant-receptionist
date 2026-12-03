@@ -2,7 +2,7 @@ package com.restaurantreceptionist.voice;
 
 public sealed interface AnswerResult {
 
-	record Opened(Ncco ncco) implements AnswerResult {
+	record Opened(VoiceCallSession session) implements AnswerResult {
 	}
 
 	record AlreadyTerminal() implements AnswerResult {

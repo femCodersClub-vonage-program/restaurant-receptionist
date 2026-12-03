@@ -1,8 +1,8 @@
 # Spec: Guided telephone reservation journey
 
 > Related issues: [#35](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/35), [#36](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/36), [#37](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/37)
-> Status: #35 entry, routes, greeting, and PostgreSQL session design approved; implementation in progress. #36 and #37 remain planned.
-> Last updated: 2026-11-28
+> Status: #35 implemented (PR #57); #36 implemented (PR #64); #37 merged into `develop` in [PR #60](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/pull/60).
+> Last updated: 2026-12-02
 
 ---
 
@@ -19,9 +19,9 @@ Connect a guided Voice flow to the existing reservation services. Capture and va
 | Issue | Deliverable | Readiness and dependencies |
 | --- | --- | --- |
 | [#56](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/56) | Provide the shared signature verifier for incoming Vonage Voice webhooks. | Integrated and tested by #35. |
-| [#35](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/35) | Handle an incoming call, maintain the minimal call session, and deduplicate repeated events. | Approved: separate Voice controller, `POST` answer/event routes, greeting-only `es-ES` NCCO, PostgreSQL session keyed by call-leg `uuid` with `V3`, 20-minute expiry, 30-day retention with batched cleanup, and the shared #56 verifier (integrated and tested). |
-| [#36](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/36) | Ask for the required fields, validate them, handle silence/invalid input, three attempts per field, and one-field correction. | Depends on #35. Agree the validated handoff to #37 with its owner. |
-| [#37](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/37) | Read back details, require affirmative confirmation, call #7 for atomic creation, and use #19 for the same-date alternative when needed. | Start after the #35 session model and the validated data and state from #36 are agreed and recorded. Close after integration with the merged #36 flow and verification that a confirmation creates at most one reservation. |
+| [#35](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/35) | Handle an incoming call, maintain the minimal call session, and deduplicate repeated events. | Implemented (PR #57): separate Voice controller, `POST` answer/event routes, greeting-only `es-ES` NCCO, PostgreSQL session keyed by call-leg `uuid` with `V3`, 20-minute expiry, 30-day retention with batched cleanup, and the shared #56 verifier (integrated and tested). |
+| [#36](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/36) | Ask for the required fields, validate them, handle silence/invalid input, three attempts per field, and one-field correction. | Implemented (PR #64): `/input` capture, draft storage, retry handling, and the agreed handoff to #37. |
+| [#37](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/37) | Read back details, require affirmative confirmation, call #7 for atomic creation, and use #19 for the same-date alternative when needed. | Merged into `develop` in [PR #60](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/pull/60). Automated and manual verification are distinguished below. |
 
 The delivery map distinguishes prerequisites for starting each slice from integration requirements for closing it.
 
@@ -31,7 +31,7 @@ The delivery map distinguishes prerequisites for starting each slice from integr
 
 - [ ] Handle the approved incoming-call journey using verified Voice API contracts.
 - [ ] Capture first and last name, a caller-confirmed Spanish contact number and its SMS eligibility, reservation date, arrival time, and party size through guided prompts. Ask for the contact number even when caller ID is present.
-- [ ] Interpret "today" and "tomorrow" using `Europe/Madrid`; request a concrete, unambiguous date for other expressions, asking for the year if necessary. Accept today or a future date without a maximum booking horizon and read back the full interpreted date.
+- [ ] Interpret "today" and "tomorrow" using `Europe/Madrid`; request a concrete, unambiguous date for other expressions, asking for the year if necessary. Treat weekday expressions such as "next Friday" as invalid input. Accept today or a future date without a maximum booking horizon and read back the full interpreted date.
 - [ ] Validate date, time, service, and capacity using the shared backend rules; do not make the Voice channel a second source of truth.
 - [ ] Allow one initial question and up to two retries per field. Permit at most two successful one-field correction rounds after the initial summary, each followed by revalidation and another summary; end without persistence on a third correction request.
 - [ ] Offer the other service on the same date when the requested service cannot fit the party; allow at most two caller-proposed alternative dates after the initial date. A same-date service offer does not consume an alternative date.
@@ -77,6 +77,65 @@ The mentor confirmed the following for #35 on 2026-11-23:
 7. #35 returns a short `es-ES` greeting NCCO and omits `bargeIn`. #36 adds the first question and the working `/input` callback, with `speech.language` set to `es-ES`.
 8. A hang-up before reservation persistence ends the call without a reservation; a hang-up after a confirmed reservation is persisted preserves it. `disconnected_by` is diagnostic only. #37 connects call state to the reservation outcome.
 
+### Confirmed #36 ↔ #37 handoff and draft decisions
+
+Agreed with the #37 owner and the mentor (2026-11-29; field order, technical-failure handling, and the `/input` deduplication contract confirmed 2026-11-30). The implementation of this handoff is in PR #60.
+
+1. **Draft storage.** The mentor approved a separate 1:1 `voice_reservation_drafts` table keyed by the call session, not columns on `voice_call_sessions`. It holds the in-flight capture fields (name, phone, SMS capability, date, time, party size) and the flow counters; these values are never written to logs. The session keeps only safe metadata and, once #37 sets it, `reservation_id`; `reservation_id` lives only on `voice_call_sessions` as a nullable `UNIQUE` FK to `reservations` and is **not** stored in the draft.
+
+2. **Handoff directions.**
+   - #36 → #37: after `PARTY_SIZE`, if `checkPartyFit` returns `InsufficientCapacity`, hand control to #37 with date, time, and party size saved; name, phone, and SMS capability may still be empty. This handoff does not consume an RN-05 attempt.
+   - #37 → #36: with a `capture_purpose` of `INITIAL`, `ALTERNATIVE_TIME`, `ALTERNATIVE_DATE`, or `CORRECTION`. #36 captures the target field, revalidates, continues with the first missing field, and returns the summary (or hands back again on a new capacity shortage).
+   - #7 keeps revalidating capacity atomically at the end.
+
+3. **Field order.** The approved order is reservation date → arrival time → party size → first name → last name → phone number → SMS capability, with the capacity check immediately after `PARTY_SIZE`. This matches the merged `CurrentStep` order from #57 and the #60 handoff, and avoids requesting personal data when no table is available and the caller accepts no alternative.
+
+4. **Final confirmation.** One prompt plus two retries (RN-05) cover silence or ambiguity. A third failure or an explicit refusal ends the call without a reservation (`ENDED_WITHOUT_RESERVATION`). Backend/provider failures do not consume an RN-05 attempt.
+
+5. **Draft lifecycle.** The draft row is deleted (not nulled) at every terminal transition:
+   - `COMPLETED`: immediately after #7 persists the durable copy in `reservations`.
+   - `ENDED_WITHOUT_RESERVATION` (rejected): on the terminal transition.
+   - `ABANDONED`: on the terminal event.
+   - `EXPIRED`: by the 20-minute inactivity job.
+
+   `voice_reservation_drafts.session_id` uses `ON DELETE CASCADE` as a safety net when ended sessions are purged after the ~30-day retention period.
+
+6. **Terminal state and single cleanup path.** #36 adds `CallState.ENDED_WITHOUT_RESERVATION` in its migration for explicit refusal and for exhausted attempts, correction rounds, or alternatives; `COMPLETED` stays reserved for a persisted reservation. `V4` widens `state` from `VARCHAR(20)` to `VARCHAR(25)`, updates its CHECK constraint, and updates the entity column length. `VoiceCallSessionService` owns every terminal transition: `completeWithReservation(session, reservationId)` (#37) and `endWithoutReservation(session)` (#36/#37) delete the draft in the same transaction; #36 also adapts abandonment and expiry to the same path.
+
+7. **Idempotency and notifications.** A single transaction performs `#7.create(...)`, sets `reservation_id`, sets `state = COMPLETED`, deletes the draft, and publishes `TelephoneReservationConfirmed(reservationId, smsEligibility)`. The listener is `@TransactionalEventListener(AFTER_COMMIT)`, so a notification failure never reverts the reservation. A repeated confirmation is guarded by `(state == COMPLETED && reservation_id != null)`, yielding at most one reservation and one event; `@Version` covers races (the loser rolls back and returns the same success). A hang-up racing a confirmation follows the same rule: if `completed` commits first the confirmation rolls back (no reservation, no event); if the confirmation commits first, the event does not downgrade `COMPLETED`. Voice success is reported only after commit (RN-06), and the readback never promises SMS delivery (RN-08). #37 adds no Messages API logic; the consumer belongs to #33/#30.
+
+8. **SMS capability type (RN-08).** The draft's `sms_capability` stores the shared `SmsEligibility` enum from the `notifications` package introduced by PR #63 (#33): `CAN_RECEIVE_SMS`, `CANNOT_RECEIVE_SMS`, and `UNKNOWN`. The caller's answer maps one-to-one (yes → `CAN_RECEIVE_SMS`, no → `CANNOT_RECEIVE_SMS`, no clear answer → `UNKNOWN`), so #36 stores it directly instead of defining a separate Voice enum. #37 passes it as `TelephoneReservationConfirmed(reservationId, smsEligibility)`, and #33 receives it through `ReservationNotificationRequestService.request(UUID reservationId, SmsEligibility eligibility)` with no translation step.
+
+9. **Corrections and alternatives.** A correction changes one field at a time, revalidates, produces a new summary, and requires fresh confirmation; it counts only when a valid value is applied (RN-04), with a maximum of two rounds. Changing the phone number asks for SMS capability again (RN-08). A correction that leaves no capacity counts the round and triggers RN-02; offering another service or date does not consume another round. The other service is offered only if it has capacity and at least one future arrival time on the requested date; this is checked again when the caller accepts. If the other service was already offered, is full, or its arrival window has ended, ask for another date while either of the two alternative dates remains, otherwise end without a reservation. The alternative-date counter advances only when the caller supplies a valid date different from the currently checked date. Repeating that date is an invalid RN-05 attempt, not an alternative date; changing service does not consume an alternative date.
+
+10. **Error handling and the technical-failure policy.**
+    - `CallerInput` is the shared sealed type owned by #36 and reused by #37: `Speech(String text)`, `NoInput()`, and `ProviderError()` (a provider `speech.error`, not a caller attempt).
+    - A `ProviderError` (from `speech.error`) and backend/database failures never consume an RN-05 attempt and never imply a confirmation (RN-06).
+    - A provider error is recordable: return `200` with a retry NCCO (`REPEAT_STEP`). The shared `consecutive_technical_failures` counter (`INT NOT NULL DEFAULT 0`, in `voice_reservation_drafts`, `V4`) increments only for recordable failures and resets to `0` when the step progresses; `TechnicalFailureAction.after(previousConsecutiveFailures)` returns `REPEAT_STEP` on the first failure and `END_CALL` on a second consecutive failure (`ENDED_WITHOUT_RESERVATION`).
+    - A database/backend failure returns a retryable `503`; the transaction rolls back, so nothing is applied and the counter stays unchanged. The "second consecutive failure ends the call" rule therefore applies only to recordable failures; for a database failure, retries are possible, not guaranteed.
+    - Approved: as part of #36, correct #35 to return `503` (not `500`) on retryable persistence failures, with tests and spec updates. Unexpected failures stay distinct.
+    - The shared Spanish messages in `VoiceFailureMessage` (`RETRY_STEP`, `RETRY_CONFIRMATION`, `END_CALL`, `END_CALL_OUTCOME_UNKNOWN`) are reused by both flows.
+    - #37 builds the shared backend/provider-failure NCCO builder in the `voice` package; #36 reuses it. It never consumes an attempt nor suggests a confirmation.
+
+11. **Column ownership (`voice_reservation_drafts`).**
+
+    | Owner | Columns |
+    | --- | --- |
+    | #36 | `first_name`, `last_name`, `phone_number`, `sms_capability` (`SmsEligibility`: `CAN_RECEIVE_SMS`/`CANNOT_RECEIVE_SMS`/`UNKNOWN`), `reservation_date`, `arrival_time`, `party_size`, `correction_rounds_used` |
+    | #37 | `alternative_dates_used`, `same_date_offer_date`, and `reservation_id` (on `voice_call_sessions`, not the draft) |
+    | Shared | `step_attempts` (reset per step), `capture_purpose` (handoff signal), `consecutive_technical_failures` (reset on step progress) |
+
+    The draft table is created once in #36's `V4`, so the owner labels above are logical: the two #37 draft columns are created in `V4` but written by #37.
+
+12. **Steps and interfaces.**
+    - `/api/webhooks/vonage/voice/input` is #36's and dispatches by `current_step`: capture steps route to #36, confirmation/alternative steps to #37's service.
+    - `GuidedCaptureFlow` (#36) exposes `resumeCapture(session, purpose)`, `resumeCorrection(session, field)`, and `captureField(session, input)`. `ReservationConfirmationFlow` (#37) exposes `startConfirmation(session)` (all fields valid), `startAlternative(session)` (capacity shortage), and input handlers for confirmation, correction-field selection, and alternatives. These return a `CaptureResult`; `VoiceCaptureService` turns it into the next NCCO and persists the new turn token.
+    - `FINAL_CONFIRMATION` remains #37's entry point in the shared `CurrentStep` enum; #36 never dispatches it. #36 adds `SMS_CAPABILITY` (RN-08) between `PHONE_NUMBER` and `FINAL_CONFIRMATION`.
+
+13. **Migrations.** Merged #36 owns `V4`, which creates `voice_reservation_drafts` with all draft columns — including the #37-owned `alternative_dates_used`, `same_date_offer_date`, and `consecutive_technical_failures` — and applies the `ENDED_WITHOUT_RESERVATION` state change. #37 adds `V5`, which only adds `reservation_id` on `voice_call_sessions`.
+
+14. **Process.** The mentor approved storage, lifecycle, the `503` correction, the original #37 caller-facing wording, and the repeated-date retry wording (2026-12-02). #36 is merged; #37 integrates its `CallerInput`, draft model, and `ENDED_WITHOUT_RESERVATION` without duplicating them. PR #60 includes PostgreSQL-backed `/input` tests.
+
 ## Technical design
 
 ### Backend
@@ -109,6 +168,107 @@ Return a short `es-ES` greeting and omit `bargeIn`:
 ```
 
 #36 adds the first question and the `input` action with its `/input` callback, and sets `speech.language` to `es-ES`. #35 does not return an `input` action.
+
+#### Guided capture (#36): prompt, speech-input, silence, unrecognised-input, and error contracts
+
+#36 asks for the approved fields one at a time and adds the working `/input` callback. The contracts below are taken from the completed #26 research and the #51 controlled proof; documented, locally tested, and unverified behaviour stay distinct, as RN-05 requires distinguishing recognition, validation, backend, and provider errors.
+
+The approved fields, captured in order, are: reservation date, arrival time, party size, first name, last name, a caller-confirmed Spanish contact number, and whether it can receive SMS. The capacity check runs immediately after party size, so personal fields are not requested when no table is available and the caller accepts no alternative. The SMS-capability answer is stored directly as the shared `SmsEligibility` enum (see "Confirmed #36 ↔ #37 handoff and draft decisions"), not as a separate Voice enum.
+
+##### Prompt and speech-input NCCO
+
+Each field is presented as one `talk` action immediately followed by one `input` action:
+
+```json
+[
+  { "action": "talk", "text": "<field prompt in Spanish>", "language": "es-ES" },
+  {
+    "action": "input",
+    "type": [ "speech" ],
+    "eventUrl": [ "<backend>/api/webhooks/vonage/voice/input/{turnId}" ],
+    "eventMethod": "POST",
+    "speech": { "language": "es-ES", "startTimeout": 10, "endOnSilence": 2.0, "maxDuration": 60 }
+  }
+]
+```
+
+- `talk` uses `"language": "es-ES"`; `bargeIn` is omitted (default `false`), so the full prompt plays before input starts.
+- `input` uses `"type": ["speech"]`; `eventUrl` must be an array; `eventMethod` defaults to `POST`. The `/input` endpoint returns the next NCCO — an `input` action always expects a replacement NCCO, not an empty `2xx`.
+- `{turnId}` is an opaque, server-generated per-turn token (UUIDv4 / 128-bit `SecureRandom`, non-PII). #36 stores it as `current_turn_id` on the session and puts it in the path of the input `eventUrl`; the path is used because custom query parameters are documented for `GET` only and POST retry handling is not explicit.
+- `startTimeout`, `endOnSilence`, and `maxDuration` bound each attempt and use the documented defaults shown above; they are tunable per field if needed.
+- Documented: `type`, `eventUrl` (array), `eventMethod`, and the speech settings `startTimeout`/`endOnSilence`/`maxDuration`/`saveAudio` come from the official NCCO reference. `speech.language` and `context` are legacy parameters documented in the ASR guide, while the current reference favours `provider`/`providerOptions` (Google or Deepgram).
+- Tested (#51): a fixed `es-ES` prompt played clearly and produced a speech callback for a date, an arrival time, and a party size.
+- Unverified: name recognition accuracy, silence in practice, unrestricted wording, and a provider-based (`provider`/`providerOptions`) configuration.
+
+##### Input callback, turn-token deduplication, and the `CallerInput` mapping
+
+The `/input` callback is a `POST` whose body carries a `speech` object plus the call identifiers (`uuid`, `conversation_uuid`, `timestamp`). The `speech` object documents three fields:
+
+| Documented field | Meaning | #36 mapping |
+| --- | --- | --- |
+| `results` | Array of `{ text, confidence }` candidates (`confidence` 0.0–1.0). | `CallerInput.Speech(text)` from the highest-confidence candidate. |
+| `timeout_reason` | `start_timeout` (nothing said), `end_on_silence_timeout` (stopped speaking), or `max_duration`. | `CallerInput.NoInput()` when no recognised text is present. |
+| `error` | Recognition/provider error message (for example `ERR1: Failed to analyze audio`). | `CallerInput.ProviderError()`. |
+
+`CallerInput` is the shared parsed-input type owned by #36 and reused by #37's confirmation flow:
+
+```java
+public sealed interface CallerInput {
+    record Speech(String text) implements CallerInput {}
+    record NoInput() implements CallerInput {}
+    record ProviderError() implements CallerInput {}
+}
+```
+
+- A non-empty `results` is a successful capture even when a timeout reason is present (the caller spoke and something was recognised); the timeout reason is then diagnostic only.
+- An empty `results` (with or without `end_on_silence_timeout`) is an unrecognised input. The provider does not decide the RN-05 three-attempt policy; the application maps outcomes to attempts.
+
+**Deduplication key: the per-turn token.** The callback `timestamp` is not used as an idempotency key: it is documented as sent, but there is no guarantee that it uniquely identifies an input or that it stays unchanged across retries. #36 uses the `current_turn_id` it controls instead:
+
+- When a prompt is emitted, #36 generates a new `turn_id` and stores it as `voice_call_sessions.current_turn_id`.
+- Given an active session resolved by `uuid`, if the path token matches `current_turn_id`, it is the input being awaited: process it and, in the same transaction, apply the value/attempt, advance the step, and set the next `current_turn_id`.
+- If the token does not match (an older or unknown turn), it is a replay or stale callback: do not re-apply or re-count anything; re-issue the current prompt with the current token.
+- The same token delivered twice: the first delivery commits and advances; the second no longer matches and is ignored.
+- Concurrent duplicates are serialized by `@Version` on the session: only one transaction commits; the loser reloads and sees the new token, so it is treated as a replay.
+- `timestamp` is kept only for observability/logging, not as a dedupe key.
+
+A single `current_turn_id` column is enough because there is only one pending turn per call. The optional `last_processed_turn_id` is omitted unless a concrete need emerges.
+
+##### Silence and unrecognised input
+
+| Outcome | Provider signal | Attempt handling |
+| --- | --- | --- |
+| Silence | `timeout_reason: start_timeout` | Consumes one RN-05 attempt. |
+| Recognised speech | non-empty `results` | Validate the value; a valid value advances the step, an invalid one consumes one attempt. |
+| Unrecognised speech | empty `results` (optionally with `end_on_silence_timeout`) | Consumes one RN-05 attempt. |
+
+- Each field allows one initial question and up to two retries (three attempts). The third failed attempt ends the call without a reservation (`ENDED_WITHOUT_RESERVATION`).
+- Documented: the three `timeout_reason` values and the `results`/`confidence` shape.
+- Tested (#51): only that a callback was received for three fictional phrases; the temporary harness did not store or evaluate transcripts, so silence and no-match payloads were not observed.
+- Unverified: the practical silence and no-match payload, and whether `end_on_silence_timeout` with empty `results` reliably indicates unrecognised Spanish speech.
+
+##### Errors: provider vs backend
+
+| Aspect | Provider error (`speech.error`) | Database/backend failure |
+| --- | --- | --- |
+| What happened | Vonage recognition failed; the webhook was delivered and the database is healthy. | Our persistence/backend failed. |
+| Can it be recorded? | Yes. | No; the transaction rolls back. |
+| Response | `200` + retry NCCO (`REPEAT_STEP`); a second consecutive failure ends the call (`END_CALL`, `ENDED_WITHOUT_RESERVATION`). | Retryable `503`. |
+| Caller attempt (RN-05) | Never consumed. | Never consumed. |
+
+- A `speech.error` maps to `CallerInput.ProviderError()` and repeats the step. It never consumes an RN-05 attempt and never implies a confirmation (RN-06). It increments only `consecutive_technical_failures`, never `step_attempts`.
+- The technical-failure counter (`consecutive_technical_failures`, `INT NOT NULL DEFAULT 0`, in `voice_reservation_drafts`) resets to `0` when the step progresses. `TechnicalFailureAction.after(previousConsecutiveFailures)` returns `REPEAT_STEP` on the first failure and `END_CALL` on a second consecutive failure.
+- When persistence itself fails, the counter cannot be persisted either: the transaction rolls back, nothing is applied or counted, and the counter stays unchanged. The "second consecutive failure ends the call" rule therefore applies only to recordable failures.
+- A backend/database persistence failure returns a retryable `503` (not `500`). This #35 follow-up was implemented and tested in merged #36. Unexpected failures stay distinct. Retries are possible, not guaranteed.
+- A standalone error webhook (`reason`, no `status`) is already acknowledged and logged as `PROVIDER_ERROR` by #35; it does not signal that the call has ended and consumes no attempt.
+- The spoken message comes from `VoiceFailureMessage` (`RETRY_STEP` for capture; `RETRY_CONFIRMATION`, `END_CALL`, or `END_CALL_OUTCOME_UNKNOWN` for confirmation), all `es-ES`. #37 builds the shared backend/provider-failure NCCO builder; #36 reuses it. It never consumes an attempt nor suggests a confirmation.
+
+##### Missing `uuid` and late callbacks
+
+- The session is keyed by the call-leg `uuid`. A callback without `uuid` is not resolved or mutated using the turn token alone: #36 does not look up or change any session, does not count an attempt, and does not apply a value.
+- It logs `conversation_uuid`, `timestamp`, and the category safely (no PII) and returns `200` with a fixed `es-ES` terminal talk NCCO that apologises and ends the call. It does not return `5xx` (a retry cannot add the missing `uuid`) nor `4xx` (it would not help the caller).
+- Because the NCCO accepts speech only, the documented missing-`uuid` DTMF-timeout case should not occur; this is defense in depth.
+- A callback for an active session with a stale turn token is ignored and receives the current prompt with the current token; it does not apply the stale input. A callback after the session has ended returns a safe terminal `es-ES` NCCO (a completed reservation repeats the confirmation).
 
 #### Signature verification
 
@@ -151,7 +311,7 @@ The `detail` field is documented per status: `unanswered` carries `unavailable` 
 | Delayed answer | terminal | Do not open an active session or change the terminal row; acknowledge without reopening. |
 | Duplicate or out-of-order event | any | No regression; acknowledge. |
 | No update for 20 minutes | `ACTIVE` | Set `EXPIRED` and `terminal_at`. |
-| Event on terminal state | `ABANDONED` / `COMPLETED` / `EXPIRED` | No change; acknowledge. |
+| Event on terminal state | `ABANDONED` / `COMPLETED` / `EXPIRED` / `ENDED_WITHOUT_RESERVATION` | No change; acknowledge. |
 
 - Rely on the unique `uuid` constraint and catch `DataIntegrityViolationException` (or use `INSERT ... ON CONFLICT`) so a concurrent answer re-reads the winning row.
 - Use `@Version` for updates. On an optimistic-lock conflict, the failed transaction rolls back first and the handler then re-reads in a fresh transaction and re-evaluates; apply only a non-regressing transition.
@@ -178,7 +338,36 @@ An event with an unknown or absent `uuid` is acknowledged rather than rejected, 
 - #35 records call-session state only; it does not write a reservation and does not call `ReservationCreationService`.
 - A hang-up before persistence terminates the session without a reservation. A later hang-up after #37 has persisted a confirmed reservation preserves it; terminal states never regress.
 - `disconnected_by` is diagnostic: `user` and `platform` do not encode whether a reservation was persisted.
-- #37 connects the recorded call state to the actual reservation outcome and sets `COMPLETED` when a reservation is persisted.
+- #37 connects the recorded call state to the actual reservation outcome. Every terminal path deletes the draft row (see the confirmed handoff decisions):
+
+| Outcome | Owner | Transition | `state` | `reservation_id` |
+| --- | --- | --- | --- | --- |
+| Explicit confirmation persisted by #7 | #37 | `completeWithReservation(session, reservationId)`, in the same transaction as `ReservationCreationService.create(...)` | `COMPLETED` | Set |
+| Explicit refusal, or exhausted attempts, corrections, or alternatives | #36 or #37 | `endWithoutReservation(session)` | `ENDED_WITHOUT_RESERVATION` | Null |
+| `completed`, `rejected`, or `failed` before persistence | #35 event handler (draft deletion added by #36) | Existing terminal handling | `ABANDONED` | Null |
+| No update within the inactivity timeout | #35 scheduler (draft deletion added by #36) | `expireStaleSessions()` | `EXPIRED` | Null |
+
+- Terminal states never regress. A hang-up after `COMPLETED` or `ENDED_WITHOUT_RESERVATION` changes nothing.
+- Hang-up and confirmation can race. If the terminal event commits first, the confirmation transaction fails on `@Version` and rolls back, so no reservation is created and no event is published. If the confirmation commits first, the later event does not downgrade `COMPLETED`.
+- A repeated confirmation on a session that already has a `reservation_id` does not call #7 again and does not publish a second `TelephoneReservationConfirmed`.
+- The caller hears a confirmed result only after the transaction commits. When a confirmation attempt fails and the session cannot show whether a reservation was persisted, #37 uses the neutral failure message rather than claiming success or "no reservation".
+
+#### #36 ↔ #37 handoff contract
+
+`/api/webhooks/vonage/voice/input` belongs to #36 and dispatches by `current_step`: capture steps go to #36, and `FINAL_CONFIRMATION` and any later #37 steps go to #37. `current_step` has no `CHECK` constraint, so #37 can add its own `CurrentStep` values without a migration.
+
+| Direction | Method | Called when |
+| --- | --- | --- |
+| #36 → #37 | `startConfirmation(session)` | Every field is valid; #37 reads back the summary and asks for final confirmation. |
+| #36 → #37 | `startAlternative(session)` | Capacity is insufficient after `PARTY_SIZE` or after a correction; #37 offers the other service or asks for another date (RN-02). |
+| `/input` → #37 | `handleConfirmation(session, input)` | The caller answers the summary. |
+| `/input` → #37 | `handleAlternative(session, input)` | The caller answers the alternative offer. |
+| #37 → #36 | `resumeCapture(session, purpose)` or `resumeCorrection(session, field)` | #37 needs a new arrival time (`ALTERNATIVE_TIME`), a new date (`ALTERNATIVE_DATE`), or a one-field change (`CORRECTION`). |
+
+- Each flow method returns a `CaptureResult`. `VoiceCaptureService` emits the next NCCO, including a new turn token for each prompt.
+- `input` is the shared sealed `CallerInput` defined by #36: `Speech(text)`, `NoInput()`, or `ProviderError()`. `NoInput` and unrecognised speech consume an attempt; `ProviderError` and backend failures follow the technical-failure policy instead (RN-05).
+- After `captureField`, #36 captures the target field within its attempt limit, revalidates, and continues with the first missing field without asking again for values already known. When every field is valid it returns `SummaryReady`, which `VoiceCaptureService` hands to `startConfirmation`; on a new capacity shortage it returns `CapacityShortage`, which starts the alternative flow.
+- `capture_purpose` is `INITIAL` during the first pass. `ALTERNATIVE_TIME` accepts an `ARRIVAL_TIME` only within the offered other service's window; an answer in the original service's window is an invalid caller attempt and leaves the original time in place. `ALTERNATIVE_DATE` targets `RESERVATION_DATE`; the currently checked date is rejected as an invalid caller attempt, and only a valid different date consumes one of the two alternative dates. A `CORRECTION` that changes `PHONE_NUMBER` also asks for `SMS_CAPABILITY` again (RN-08).
 
 #### Expiry, retention, and cleanup
 
@@ -191,6 +380,7 @@ An event with an unknown or absent `uuid` is acknowledged rather than rejected, 
 ### Data and migrations
 
 - Add `V3__create_voice_call_sessions.sql`. Do not modify `V1__create_reservations.sql`; `V2` belongs to #53.
+- `V3` and #36's `V4` are merged and immutable ([ADR 004](../docs/adr/004-adopt-flyway-migration-coordination-policy.md)). #37 adds `V5` (`reservation_id`).
 - Minimal `voice_call_sessions` table:
 
 | Column | Type | Rule |
@@ -198,7 +388,8 @@ An event with an unknown or absent `uuid` is acknowledged rather than rejected, 
 | `id` | `UUID` | Primary key, `DEFAULT gen_random_uuid()`. |
 | `uuid` | `TEXT` | `NOT NULL`, unique call-leg identifier. |
 | `conversation_uuid` | `TEXT` | Nullable; stored for correlation when present. |
-| `state` | `VARCHAR(20)` | `ACTIVE`, `ABANDONED`, `COMPLETED`, or `EXPIRED`. |
+| `state` | `VARCHAR(20)` in `V3`; widened by `V4` | `ACTIVE`, `ABANDONED`, `COMPLETED`, or `EXPIRED`. `V4` (#36) adds `ENDED_WITHOUT_RESERVATION` (25 characters) to the column length, the `CHECK` constraint, and the entity mapping. |
+| `reservation_id` | `UUID` | Added by `V5` (#37). Nullable, `UNIQUE`, FK to `reservations(id)`. Set only by `completeWithReservation` together with `COMPLETED`; it is the idempotency guard for repeated confirmations. |
 | `current_step` | `VARCHAR(64)` | Nullable; preserved across repeated answers. |
 | `created_at` | `TIMESTAMPTZ` | `NOT NULL`, default `CURRENT_TIMESTAMP`. |
 | `updated_at` | `TIMESTAMPTZ` | `NOT NULL`, default `CURRENT_TIMESTAMP`. |
@@ -209,6 +400,8 @@ An event with an unknown or absent `uuid` is acknowledged rather than rejected, 
 
 - Add a checked `state` constraint, a unique constraint/index on `uuid`, an index on `conversation_uuid`, and an index on `terminal_at` for cleanup.
 - Store only safe session metadata. Do not store raw webhook payloads, names, phone numbers, or tokens.
+- Add `V4__create_voice_reservation_drafts.sql` (#36) with the 1:1 `voice_reservation_drafts` table and the `ENDED_WITHOUT_RESERVATION` state change: widen `state` from `VARCHAR(20)` to `VARCHAR(25)`, update its CHECK constraint to include the new value, and update the `VoiceCallSession` entity's `state` column length to match.
+- `voice_reservation_drafts` is keyed 1:1 by the session (`session_id` `UNIQUE` FK, `ON DELETE CASCADE`), holds the in-flight capture fields and flow counters, and is deleted (not nulled) at every terminal transition. Column ownership is listed under "Confirmed #36 ↔ #37 handoff and draft decisions"; exact SQL types are finalized in the `V4` migration. `reservation_id` is added later by #37's `V5` on `voice_call_sessions`, not on the draft.
 
 ### Vonage integration
 
@@ -225,13 +418,13 @@ No dashboard change is included in this feature.
 
 ## Security and data handling
 
-Every publicly exposed Voice endpoint requires the signed JWT enforced by the shared #56 verifier: missing signatures return `503` and invalid signatures return `401`, without state changes. Keep the API key, signature secret, application ID, and private keys in local configuration only. Use fictional caller data in tests and documentation. Do not log tokens, full webhook payloads, names, or phone numbers. Store only safe session metadata.
+Every publicly exposed Voice endpoint requires the signed JWT enforced by the shared #56 verifier: missing signatures return `503` and invalid signatures return `401`, without state changes. Keep the API key, signature secret, application ID, and private keys in local configuration only. Use fictional caller data in tests and documentation. Do not log tokens, full webhook payloads, names, or phone numbers. `voice_call_sessions` stores only safe session metadata. Names and phone numbers exist only in `voice_reservation_drafts` while the call is active; they are never logged and the row is deleted on every terminal transition and on expiry. After confirmation, the durable copy lives in `reservations`, and `TelephoneReservationConfirmed` carries only the reservation ID and SMS capability, not the name or phone number.
 
 ## Testing and validation
 
 ### Automated
 
-- [ ] For #36/#37, test the guided state transitions, attempt counts, corrections, alternatives, final confirmation, abandonment, and repeated events with provider doubles.
+- [x] For #36/#37, test guided state transitions, attempt counts, corrections, alternatives, final confirmation, abandonment, and repeated events with provider doubles and focused PostgreSQL-backed `/input` tests.
 - [x] Verify a valid answer creates one `ACTIVE` session with the initial `current_step` and returns the `es-ES` greeting NCCO without `bargeIn` or `input`.
 - [x] Verify two simultaneous answers against PostgreSQL create one session and both return the current-step NCCO.
 - [x] Verify a repeated answer preserves `current_step` and does not create a second session.
@@ -243,7 +436,14 @@ Every publicly exposed Voice endpoint requires the signed JWT enforced by the sh
 - [x] Verify the 20-minute inactivity expiry with the injected `Clock`, and that the scheduled job deletes terminal sessions older than the retention period in bounded batches while keeping recent ones.
 - [x] Verify a database failure returns `5xx` so Vonage can retry.
 - [x] Use PostgreSQL-backed Testcontainers tests for persisted state, constraints, and concurrency.
-- [ ] Verify the final handoff to #7 (create confirmed reservation service), which belongs to #37 and has not been implemented yet.
+- [x] #37: A signed `/input` confirmation against PostgreSQL creates one reservation, sets `reservation_id` and `COMPLETED`, deletes the draft, and requests one notification. Separate transaction tests verify that the listener runs only after commit.
+- [x] #37: Transaction tests roll back reservation creation when the session is no longer active; listener tests do not request a notification after rollback.
+- [x] #37: Repeated and concurrent duplicate confirmation callbacks create no second reservation and request no second notification.
+- [x] #37: PostgreSQL-backed `/input` tests cover hang-up before confirmation and hang-up after a committed confirmation. A concurrent hang-up/confirmation test verifies a consistent terminal outcome regardless of which request commits first; duplicate input is also covered.
+- [x] #37: Signed `/input` refusal and exhausted confirmation attempts end in `ENDED_WITHOUT_RESERVATION` without a reservation or draft; unit tests cover exhausted alternatives.
+- [x] #37: Unit tests cover the same-date service offer, its remaining arrival window at offer and acceptance, a date that expires during the call, the two-date limit, rejection of the currently checked date without consuming that limit, and capacity shortage after a correction. Guided capture tests cover the other service's arrival window and reuse of known fields; a signed `/input` test covers acceptance and confirmation of the other service.
+- [ ] #36/#37: Verify a backend failure or `ProviderError` consumes no caller attempt, repeats the step once, and ends the call on the second consecutive failure; the counter resets when the step progresses. The "no reservation was made" message is used only when nothing was persisted.
+- [ ] #36: Verify abandonment and expiry delete the draft row, and that deleting a session cascades to its draft.
 - [x] Verify the signature scenarios against the shared #56 verifier (integrated; no double required).
 
 ### Manual verification
@@ -255,6 +455,9 @@ Every publicly exposed Voice endpoint requires the signed JWT enforced by the sh
 
 - [x] The completed #26 research is the provider baseline.
 - [x] #56 provides the shared signature verifier; integrated and tested.
-- [x] #53 owns migration `V2`; `V3` does not collide with `develop`.
-- [ ] #37 connects the call session to the persisted reservation outcome and sets `COMPLETED`.
-- Open questions outside #35: the stable idempotency key (`jti` is not retry-stable) and the exact retry/duplicate-delivery schedule.
+- [x] #35 is implemented (PR #57); `V3` is merged.
+- [x] #53 owns migration `V2`; #36 owns `V4` (drafts + `ENDED_WITHOUT_RESERVATION`) and #37 owns `V5` (`reservation_id`).
+- [x] The #36 ↔ #37 handoff was implemented in PR #60 and merged into `develop`.
+- [x] PR #60 connects the call session to the persisted reservation outcome and verifies the `COMPLETED` state with automated PostgreSQL-backed tests.
+- [x] #36 includes the approved #35 follow-up: change the persistence-failure handler from `500` to `503` (the answer webhook retries on `429/503/504`, the event webhook on `429/502/503/504`), with tests and spec updates. Unexpected failures stay distinct, and retries are described as possible, not guaranteed.
+- Open questions outside #35: the exact retry/duplicate-delivery schedule. `/input` deduplication no longer depends on it: it uses the opaque per-turn token, not `timestamp` or `jti`.

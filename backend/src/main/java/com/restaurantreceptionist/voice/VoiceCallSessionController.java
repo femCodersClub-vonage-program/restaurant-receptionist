@@ -11,6 +11,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -39,13 +40,16 @@ public class VoiceCallSessionController {
 
 	private final VoiceCallSessionService voiceCallSessionService;
 
+	private final VoiceCaptureService voiceCaptureService;
+
 	private final WebhookSignatureVerifier signatureVerifier;
 
 	private final JsonMapper jsonMapper;
 
 	public VoiceCallSessionController(VoiceCallSessionService voiceCallSessionService,
-			WebhookSignatureVerifier signatureVerifier, JsonMapper jsonMapper) {
+			VoiceCaptureService voiceCaptureService, WebhookSignatureVerifier signatureVerifier, JsonMapper jsonMapper) {
 		this.voiceCallSessionService = voiceCallSessionService;
+		this.voiceCaptureService = voiceCaptureService;
 		this.signatureVerifier = signatureVerifier;
 		this.jsonMapper = jsonMapper;
 	}
@@ -60,7 +64,7 @@ public class VoiceCallSessionController {
 			description = "Missing or blank uuid, or an unreadable body",
 			content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class))),
 		@ApiResponse(responseCode = "401", description = "Invalid signature"),
-		@ApiResponse(responseCode = "503", description = "Missing signature; Vonage may retry"),
+		@ApiResponse(responseCode = "503", description = "Missing signature or persistence failure; Vonage may retry"),
 		@ApiResponse(responseCode = "500", description = "Unexpected error; Vonage may retry")
 	})
 	public ResponseEntity<?> answer(
@@ -77,9 +81,48 @@ public class VoiceCallSessionController {
 		}
 
 		return switch (voiceCallSessionService.answer(request.uuid(), request.conversationUuid())) {
-			case Opened opened -> ResponseEntity.ok(List.of(opened.ncco()));
+			case Opened opened -> {
+				List<NccoAction> actions = voiceCaptureService.begin(opened.session().getUuid());
+				yield ResponseEntity.ok(actions);
+			}
 			case AlreadyTerminal ignored -> ResponseEntity.noContent().build();
 		};
+	}
+
+	@PostMapping(value = "/input/{turnId}", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+	@Operation(summary = "Receive a Vonage Voice input webhook")
+	@ApiResponses({
+		@ApiResponse(responseCode = "200", description = "The next prompt or a terminal NCCO"),
+		@ApiResponse(
+			responseCode = "400",
+			description = "Unreadable input payload or missing speech object",
+			content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class))),
+		@ApiResponse(responseCode = "401", description = "Invalid signature"),
+		@ApiResponse(responseCode = "503", description = "Missing signature or persistence failure; Vonage may retry"),
+		@ApiResponse(responseCode = "500", description = "Unexpected error; Vonage may retry")
+	})
+	public ResponseEntity<?> input(
+			@RequestHeader(name = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+			@PathVariable String turnId,
+			@RequestBody(required = false) String rawBody) {
+
+		Optional<ResponseEntity<Void>> rejected = rejected(authorization, rawBody);
+		if (rejected.isPresent()) {
+			return rejected.get();
+		}
+
+		InputRequest request = parse(rawBody, InputRequest.class);
+		if (request == null || request.speech() == null) {
+			return ResponseEntity.badRequest().body(
+				ProblemDetails.forStatusAndDetail(HttpStatus.BAD_REQUEST, "The input webhook is not readable."));
+		}
+		if (request.uuid() == null || request.uuid().isBlank()) {
+			return ResponseEntity.ok(voiceCaptureService.missingUuidNcco(request.conversationUuid(), request.timestamp()));
+		}
+
+		CallerInput input = CallerInput.from(request.speech());
+		List<NccoAction> actions = voiceCaptureService.handleInput(request.uuid(), turnId, input);
+		return ResponseEntity.ok(actions);
 	}
 
 	@PostMapping(value = "/event", consumes = MediaType.APPLICATION_JSON_VALUE)
@@ -91,7 +134,7 @@ public class VoiceCallSessionController {
 			description = "Unreadable event payload",
 			content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = ProblemDetail.class))),
 		@ApiResponse(responseCode = "401", description = "Invalid signature"),
-		@ApiResponse(responseCode = "503", description = "Missing signature; Vonage may retry"),
+		@ApiResponse(responseCode = "503", description = "Missing signature or persistence failure; Vonage may retry"),
 		@ApiResponse(responseCode = "500", description = "Unexpected error; Vonage may retry")
 	})
 	public ResponseEntity<?> event(
@@ -122,8 +165,8 @@ public class VoiceCallSessionController {
 	@ExceptionHandler(DataAccessException.class)
 	ResponseEntity<ProblemDetail> handlePersistenceFailure(DataAccessException exception) {
 		ProblemDetail problem = ProblemDetails.forStatusAndDetail(
-			HttpStatus.INTERNAL_SERVER_ERROR, "A persistence failure occurred; Vonage may retry.");
-		return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(problem);
+			HttpStatus.SERVICE_UNAVAILABLE, "A persistence failure occurred; Vonage may retry.");
+		return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(problem);
 	}
 
 	private Optional<ResponseEntity<Void>> rejected(String authorization, String rawBody) {

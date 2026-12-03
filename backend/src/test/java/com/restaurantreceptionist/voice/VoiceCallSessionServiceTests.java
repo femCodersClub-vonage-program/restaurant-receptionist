@@ -1,6 +1,7 @@
 package com.restaurantreceptionist.voice;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
@@ -13,6 +14,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 
 import org.junit.jupiter.api.BeforeEach;
@@ -39,14 +41,19 @@ class VoiceCallSessionServiceTests {
 
 	private static final int BATCH_SIZE = 100;
 
+	private static final String CALLBACK_BASE_URL = "http://localhost:8080";
+
 	@Mock
 	private VoiceCallSessionRepository repository;
+
+	@Mock
+	private VoiceReservationDraftRepository draftRepository;
 
 	private VoiceCallSessionService service;
 
 	@BeforeEach
 	void setUp() {
-		service = new VoiceCallSessionService(repository, CLOCK, new VoiceProperties(TIMEOUT, RETENTION, BATCH_SIZE), null);
+		service = new VoiceCallSessionService(repository, CLOCK, new VoiceProperties(TIMEOUT, RETENTION, BATCH_SIZE, CALLBACK_BASE_URL), draftRepository, null);
 	}
 
 	@Test
@@ -60,6 +67,7 @@ class VoiceCallSessionServiceTests {
 		assertThat(expired).isEqualTo(1);
 		assertThat(stale.getState()).isEqualTo(CallState.EXPIRED);
 		assertThat(stale.getTerminalAt()).isEqualTo(NOW);
+		verify(draftRepository).deleteBySessionId(any());
 
 		ArgumentCaptor<Instant> cutoff = ArgumentCaptor.forClass(Instant.class);
 		verify(repository).findAllByStateAndUpdatedAtBefore(eq(CallState.ACTIVE), cutoff.capture());
@@ -92,6 +100,7 @@ class VoiceCallSessionServiceTests {
 
 		assertThat(session.getState()).isEqualTo(CallState.ABANDONED);
 		assertThat(session.getTerminalAt()).isEqualTo(eventTime);
+		verify(draftRepository).deleteBySessionId(any());
 	}
 
 	@Test
@@ -219,5 +228,34 @@ class VoiceCallSessionServiceTests {
 
 		assertThat(service.cleanupTerminalSessions()).isZero();
 		verify(repository, never()).deleteAllInBatch(any());
+	}
+
+	@Test
+	void completeWithReservationMarksActiveSessionCompletedAndFlushes() {
+		var session = VoiceCallSession.create("call-uuid", null);
+		var reservationId = UUID.randomUUID();
+
+		service.completeWithReservation(session, reservationId);
+
+		assertThat(session.getState()).isEqualTo(CallState.COMPLETED);
+
+		assertThat(session.getReservationId()).isEqualTo(reservationId);
+		assertThat(session.getTerminalAt()).isEqualTo(NOW);
+		verify(repository).flush();
+		verify(draftRepository).deleteBySessionId(any());
+	}
+
+	@Test
+	void completeWithReservationRejectsSessionThatIsNoLongerActive() {
+		var session = VoiceCallSession.create("call-uuid", null);
+		session.markAbandoned(EndReason.DECLINED, DisconnectedBy.CALLER, NOW);
+
+		assertThatThrownBy(() -> service.completeWithReservation(session, UUID.randomUUID()))
+			.isInstanceOf(VoiceCallSessionNotActiveException.class)
+			.hasMessageContaining("call-uuid");
+
+		assertThat(session.getReservationId()).isNull();
+		verify(repository, never()).flush();
+		verify(draftRepository, never()).deleteBySessionId(any());
 	}
 }

@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -25,13 +26,15 @@ public class VoiceCallSessionService {
 	private final VoiceCallSessionRepository repository;
 	private final Clock clock;
 	private final VoiceProperties properties;
+	private final VoiceReservationDraftRepository draftRepository;
 	private final VoiceCallSessionService self;
 
 	public VoiceCallSessionService(VoiceCallSessionRepository repository, Clock clock, VoiceProperties properties,
-			@Lazy VoiceCallSessionService self) {
+			VoiceReservationDraftRepository draftRepository, @Lazy VoiceCallSessionService self) {
 		this.repository = repository;
 		this.clock = clock;
 		this.properties = properties;
+		this.draftRepository = draftRepository;
 		this.self = self != null ? self : this;
 	}
 
@@ -45,8 +48,19 @@ public class VoiceCallSessionService {
 			.orElseThrow(() -> new VoiceCallSessionNotFoundException(uuid));
 
 		return winner.isActive()
-			? new AnswerResult.Opened(greetingNcco())
+			? new AnswerResult.Opened(winner)
 			: new AnswerResult.AlreadyTerminal();
+	}
+
+	@Transactional
+	public void endWithoutReservation(VoiceCallSession session) {
+		if (session.markEndedWithoutReservation(Instant.now(clock))) {
+			deleteDraft(session);
+		}
+	}
+
+	private void deleteDraft(VoiceCallSession session) {
+		draftRepository.deleteBySessionId(session.getId());
 	}
 
 	public CallEventResult handleEvent(CallEvent event) {
@@ -89,9 +103,11 @@ public class VoiceCallSessionService {
 		}
 		Instant now = event.timestamp() != null ? event.timestamp() : Instant.now(clock);
 		boolean applied = call.markAbandoned(EndReason.fromDetail(event.detail()), DisconnectedBy.map(event.disconnectedBy()), now);
-		return applied
-			? new CallEventResult.Terminated(call.getState())
-			: new CallEventResult.Acknowledged();
+		if (!applied) {
+			return new CallEventResult.Acknowledged();
+		}
+		deleteDraft(call);
+		return new CallEventResult.Terminated(call.getState());
 	}
 
 	@Transactional
@@ -101,6 +117,7 @@ public class VoiceCallSessionService {
 		int expired = 0;
 		for (VoiceCallSession session : stale) {
 			if (session.markExpired(Instant.now(clock))) {
+				deleteDraft(session);
 				expired++;
 			}
 		}
@@ -121,6 +138,17 @@ public class VoiceCallSessionService {
 		repository.deleteAllInBatch(terminal);
 		log.info("Deleted {} voice call session(s) older than the retention period", terminal.size());
 		return terminal.size();
+	}
+
+	@Transactional(propagation = Propagation.MANDATORY)
+	public void completeWithReservation(VoiceCallSession session, UUID reservationId) {
+		Objects.requireNonNull(session, "session must not be null");
+		if (!session.markCompleted(reservationId, Instant.now(clock))) {
+			throw new VoiceCallSessionNotActiveException(session.getUuid());
+		}
+		deleteDraft(session);
+		repository.flush();
+		log.info("Call session completed with reservation (uuid={}, reservationId={})", session.getUuid(), reservationId);
 	}
 
 	private CallEventResult handleUnknownSession(CallEvent event) {
@@ -168,6 +196,7 @@ public class VoiceCallSessionService {
 		if (!applied) {
 			return new CallEventResult.Acknowledged();
 		}
+		deleteDraft(call);
 		repository.flush();
 		log.info("Call session marked abandoned (uuid={}, timestamp={}, endReason={})", event.uuid(), event.timestamp(), call.getEndReason());
 		return new CallEventResult.Terminated(call.getState());
@@ -189,11 +218,5 @@ public class VoiceCallSessionService {
 
 	private static boolean hasReason(CallEvent event) {
 		return event.reason() != null && !event.reason().isBlank();
-	}
-
-	private static Ncco greetingNcco() {
-		return new Ncco("talk",
-			"Le damos la bienvenida a Restaurant Receptionist. Este servicio le permite hacer una reserva por teléfono.",
-			"es-ES");
 	}
 }

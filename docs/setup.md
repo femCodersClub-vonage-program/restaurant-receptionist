@@ -97,6 +97,24 @@ VONAGE_SMS_FROM=<sender enabled for your account>
 
 Keep the private key outside the repository. Do not copy its contents into `.env`, source files, or logs. `VONAGE_APPLICATION_ID` is also used by optional webhook verification. When outbound Messages is disabled, eligible SMS requests are skipped without creating `PENDING`, a notification record, or a provider request. The app still records the distinct no-request reason when the contact cannot receive SMS or its capability is unknown. Automated tests use doubles and do not send SMS.
 
+## Configure optional inbound Vonage Voice webhooks
+
+The guided telephone journey exposes three Voice webhooks on the backend:
+
+- `POST /api/webhooks/vonage/voice/answer` — returns the greeting and first question NCCO.
+- `POST /api/webhooks/vonage/voice/event` — receives call-status events.
+- `POST /api/webhooks/vonage/voice/input/{turnId}` — receives the speech-input result.
+
+Vonage must reach these URLs, so local development requires a public HTTPS tunnel (for example `ngrok` or `cloudflared`) forwarding to the backend at `http://localhost:8080`. Set the tunnel's base URL:
+
+```text
+VOICE_CALLBACK_BASE_URL=<your public tunnel base URL, without a trailing slash>
+```
+
+The backend appends the input path when building the NCCO input callback, so the `input` URL is generated automatically. In the Vonage application dashboard, configure the `answer` and `event` webhook URLs as `POST` to `<VOICE_CALLBACK_BASE_URL>/api/webhooks/vonage/voice/answer` and `<VOICE_CALLBACK_BASE_URL>/api/webhooks/vonage/voice/event`.
+
+For an authorized live call, set `VONAGE_WEBHOOKS_ENABLED=true` and supply `VONAGE_API_KEY`, `VONAGE_SIGNATURE_SECRET`, and `VONAGE_APPLICATION_ID` for the Vonage account and application used in the test. Restart the backend with those settings loaded. With the default value of `false`, the Voice webhook endpoints return HTTP 503. Automated tests use doubles and do not place live calls.
+
 ## Run the backend locally
 
 Docker Compose reads `.env` automatically. A Spring Boot process started directly from a shell or terminal does not, so load the variables into the current shell/terminal session first:
@@ -206,6 +224,15 @@ Validate the frontend before opening a pull request:
 npm run lint
 npm run build
 ```
+
+### Verify reservation display in the local dashboard
+
+The backend integration tests check the reservation data and capacity returned to the dashboard. Use an isolated local database to check how those results appear in the browser:
+
+1. Select an unused future date. Confirm that lunch and dinner display their empty states and each has 30 places available.
+2. Use the dashboard form to create a fictional lunch booking for two guests. Check that the selected date shows the confirmed booking, with two places occupied and 28 available for lunch. Dinner should still show 30 available. Refresh and check that the booking remains visible.
+3. Attempt a second lunch booking for 29 guests. Check that the form reports insufficient capacity, the rejected booking does not appear and the available capacity stays at 28.
+4. For a separate, controlled Vonage check, configure the [Voice webhooks and signature verification](#configure-optional-inbound-vonage-voice-webhooks), including `VONAGE_WEBHOOKS_ENABLED=true`. To verify SMS delivery during an authorized test, configure the [outbound Messages settings](#configure-optional-outbound-vonage-messages) and set `VONAGE_MESSAGES_ENABLED=true`. With the default value of `false` for Messages, the backend skips the send and no SMS is expected. Restart the backend with the selected settings before calling. Confirm a dinner reservation for two on the same date, confirm that the consenting tester's contact number can receive SMS, and refresh the dashboard. Check that the booking appears under dinner with 28 places available and, if sending is enabled, verify receipt on the tester's phone. Keep the contact number and any screenshots containing it out of the repository and public demo.
 
 ## Environment and security notes
 

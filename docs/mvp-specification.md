@@ -71,7 +71,7 @@ Each reservation requires a confirmed Spanish contact number. In the telephone f
 
 - The fictional restaurant uses the `Europe/Madrid` time zone.
 - A reservation date must be today or a future date in that time zone. The MVP has no maximum booking horizon; a limit may be considered after the MVP.
-- The telephone flow interprets "today" and "tomorrow" in the restaurant's time zone. For other requests it obtains an unambiguous date, asking for the year when needed; weekday phrases require a concrete date from the caller. The complete date is read back before final confirmation. Speech-capture feasibility remains subject to #26.
+- The telephone flow interprets "today" and "tomorrow" in the restaurant's time zone. For other requests it obtains an unambiguous date, asking for the year when needed; weekday phrases are treated as invalid input. The complete date is read back before final confirmation. Speech-capture feasibility remains subject to #26.
 - For a reservation on the current local date, the arrival time must be strictly later than the local time at final validation before persistence. A time that is current or already passed is invalid.
 
 ### Service hours

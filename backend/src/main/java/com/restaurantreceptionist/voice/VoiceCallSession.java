@@ -28,12 +28,15 @@ public class VoiceCallSession {
 	private String conversationUuid;
 
 	@Enumerated(EnumType.STRING)
-	@Column(name = "state", nullable = false, length = 20)
+	@Column(name = "state", nullable = false, length = 25)
 	private CallState state;
 
 	@Enumerated(EnumType.STRING)
 	@Column(name = "current_step", length = 64)
 	private CurrentStep currentStep;
+
+	@Column(name = "current_turn_id")
+	private String currentTurnId;
 
 	@CreatedDate
 	@Column(name = "created_at", nullable = false, updatable = false)
@@ -53,6 +56,10 @@ public class VoiceCallSession {
 	@Enumerated(EnumType.STRING)
 	@Column(name = "disconnected_by", length = 20)
 	private DisconnectedBy disconnectedBy;
+
+	@JdbcTypeCode(SqlTypes.UUID)
+	@Column(name = "reservation_id", unique = true)
+	private UUID reservationId;
 
 	@Version
 	private Long version;
@@ -102,6 +109,28 @@ public class VoiceCallSession {
 		return true;
 	}
 
+	public boolean markEndedWithoutReservation(Instant now) {
+		Objects.requireNonNull(now, "now must not be null");
+		if (state != CallState.ACTIVE) {
+			return false;
+		}
+		this.state = CallState.ENDED_WITHOUT_RESERVATION;
+		this.terminalAt = now;
+		return true;
+	}
+
+	public boolean markCompleted(UUID reservationId, Instant now) {
+		Objects.requireNonNull(reservationId, "reservationId must not be null");
+		Objects.requireNonNull(now, "now must not be null");
+		if (state != CallState.ACTIVE) {
+			return false;
+		}
+		this.state = CallState.COMPLETED;
+		this.reservationId = reservationId;
+		this.terminalAt = now;
+		return true;
+	}
+
 	public boolean isActive() {
 		return this.state == CallState.ACTIVE;
 	}
@@ -126,6 +155,22 @@ public class VoiceCallSession {
 		return currentStep;
 	}
 
+	public String getCurrentStepPrompt(){
+		return currentStep.getPrompt();
+	}
+
+	public void setCurrentStep(CurrentStep currentStep) {
+		this.currentStep = currentStep;
+	}
+
+	public String getCurrentTurnId() {
+		return currentTurnId;
+	}
+
+	public void setCurrentTurnId(String currentTurnId) {
+		this.currentTurnId = currentTurnId;
+	}
+
 	public String getCurrentStepName() {
 		return currentStep.name();
 	}
@@ -148,6 +193,10 @@ public class VoiceCallSession {
 
 	public DisconnectedBy getDisconnectedBy() {
 		return disconnectedBy;
+	}
+
+	public UUID getReservationId() {
+		return reservationId;
 	}
 
 	public Long getVersion() {
