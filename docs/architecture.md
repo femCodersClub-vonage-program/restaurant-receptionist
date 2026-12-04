@@ -11,7 +11,8 @@ flowchart LR
     Backend --> Database[(PostgreSQL)]
     Backend -->|SMS request| Messages[Vonage Messages API]
     Messages -->|delivery-status webhooks| Backend
-    Dashboard[Next.js staff dashboard] -->|HTTPS API| Backend
+    Browser[Staff browser] --> Dashboard[Next.js dashboard and API proxy]
+    Dashboard -->|Reservation API| Backend
 ```
 
 ## Responsibilities
@@ -20,9 +21,9 @@ flowchart LR
 | --- | --- |
 | Vonage Voice API | Receives the reservation call and exchanges call events with the backend. |
 | Spring Boot backend | Applies reservation rules, validates capacity, persists confirmed reservations, receives webhooks, and requests notifications. |
-| PostgreSQL | Stores the data required by the MVP, including reservations and notification status. The detailed data model remains pending. |
+| PostgreSQL | Stores the data required by the MVP, including reservations and notification status. The notification schema and states are defined in the [notification persistence spec](../specs/notifications-01-persistence.spec.md). |
 | Vonage Messages API | Requests SMS confirmations after a reservation has been persisted. |
-| Next.js dashboard | Lets staff view capacity and reservations and create manual reservations through the backend API. |
+| Next.js dashboard | Displays capacity and reservations and supports manual creation. A Next.js rewrite forwards browser requests for `/api/reservations` to the backend configured by `BACKEND_URL`. |
 
 ## Security boundaries
 
@@ -32,10 +33,31 @@ flowchart LR
 
 ## Confirmed technology choices
 
-The agreed implementation stack is Java 21, Spring Boot, Maven, PostgreSQL, Spring Data JPA / Hibernate, Flyway, Next.js, Tailwind CSS, Docker, Docker Compose, and Testcontainers for integration tests. See [ADR-001](adr/001-initial-technology-stack.md).
+The agreed implementation stack is Java 21, Spring Boot, Maven, PostgreSQL, Spring Data JPA / Hibernate, Flyway, Next.js, Tailwind CSS, Lucide React, Docker, Docker Compose, and Testcontainers for integration tests. See [ADR-001](adr/001-initial-technology-stack.md) and [ADR-005](adr/005-pin-initial-runtime-and-tooling-versions.md).
 
-## Decisions still open
+## Development and CI flow
 
-- Customer data model and business-duplicate behaviour.
-- Exact API endpoints, webhook payloads, authentication, and Spanish speech-recognition behaviour.
-- Version selection, deployment, CI, and the detailed repository structure.
+```mermaid
+flowchart LR
+    Developer[Contributor] -->|npm run dev| Frontend[Next.js development server]
+    Developer -->|Spring Boot local profile| Backend[Spring Boot backend]
+    Developer -->|docker compose up| Compose[Docker Compose]
+    Compose --> Database[(PostgreSQL 17.11)]
+    Backend --> Database
+
+    PullRequest[Pull request] --> CI[GitHub Actions CI]
+    CI --> BackendTests[Backend tests with Testcontainers]
+    CI --> FrontendChecks[Frontend: npm ci, lint, build]
+    BackendTests --> TestDatabase[(Isolated PostgreSQL container)]
+```
+
+For local development, Docker Compose provides the PostgreSQL service used by the backend's `local` profile. Backend integration tests use their own isolated PostgreSQL container through Testcontainers instead of the Docker Compose database.
+
+The CI workflow runs backend and frontend checks on pull requests targeting `develop` or `main` and on pushes to either branch.
+
+The MVP has no separate customer entity or business-duplicate restriction. Each reservation stores its contact details, and repeated events for one attempt remain idempotent under RN-05.
+
+## Deployment and integration references
+
+- [Vonage integration](vonage-integration.md) describes the implemented webhook verification. The [controlled demo runbook](guides/demo-runbook.md#verification-log) records the verified local call and SMS outcomes.
+- The final Railway deployment and its live verification are tracked in [#62](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/62).
