@@ -1,7 +1,7 @@
 # Spec: Create reusable composite UI components
 
 > Issue: [#9](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/9) | Branch: `feature/9-composite-ui-components`
-> Status: ready
+> Status: done in [PR #41](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/pull/41)
 > Last updated: 2026-11-10
 
 ---

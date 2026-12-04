@@ -1,7 +1,7 @@
 # Spec: Configure Vonage MCP and CLI developer tooling
 
 > Issue: [#27](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/27) | Branch: `docs/27-vonage-tooling-setup`
-> Status: ready
+> Status: done in [PR #45](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/pull/45); guide refined in [PR #54](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/pull/54)
 > Last updated: 2026-11-23
 
 ---

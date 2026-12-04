@@ -4,7 +4,7 @@
 
 This document defines the initial MVP baseline for a pilot application. The pilot is time-boxed to approximately six weeks, so the MVP prioritizes a complete and reliable reservation journey over broader restaurant-management features. The MVP uses a fictional restaurant and test data. It may be deployed for demonstration purposes, but it is not intended to handle real customer data or real restaurant reservations. The agreed technology stack is recorded in the [README](../README.md) and [ADR-001](adr/001-initial-technology-stack.md).
 
-Third-party API contracts, Spanish speech-recognition capability, webhook behaviour, and implementation choices must be verified against current official documentation before development decisions are made.
+The [Vonage contract research](../specs/vonage-01-contract-verification.spec.md) records the approved provider contracts and their limitations. The [demo runbook](guides/demo-runbook.md#verification-log) records the local live verification separately from automated coverage.
 
 ## Problem
 
@@ -131,7 +131,7 @@ The MVP does not automatically search for available dates or offer another time 
 - Persist the notification's known state and any failure reason.
 - Distinguish a request accepted by Vonage from confirmed delivery to the recipient.
 - Distinguish a deliberately skipped SMS from a request or delivery failure. Never promise delivery when confirming the reservation by voice.
-- Initial internal states may include `PENDING`, `SENT`, `DELIVERED`, and `FAILED`; final states must match verified provider behaviour.
+- Track the SMS request outcome separately from delivery. See the [implemented notification states and transitions](../specs/notifications-01-persistence.spec.md#states-and-transitions).
 
 ### Dashboard
 
@@ -162,8 +162,7 @@ The approved rules RN-01 to RN-08 and their acceptance criteria are maintained i
 8. A Messages API failure keeps the reservation and records the notification failure.
 9. A repeated webhook or confirmation does not create a duplicate reservation.
 
-## Decisions still required
+## Open work and follow-up
 
-- Official Vonage Voice and Messages API contracts, credentials, test numbers, credits, webhooks, and Spanish speech-recognition viability.
-- Endpoint contracts, deployment approach, and post-MVP cancellation/modification behaviour.
-- Provider-dependent details and any necessary product adjustments after the mentor reviews #26. Manual SMS implementation scope remains to be coordinated after the telephone flow.
+- Complete deployment and live verification from `main` on Railway in [#62](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/62).
+- Manual SMS triggering and cancellation or modification of confirmed reservations require separately reviewed scope.

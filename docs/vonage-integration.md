@@ -12,7 +12,7 @@ The MVP uses Voice API to support a guided telephone reservation journey:
 4. Read the final summary and obtain explicit confirmation.
 5. Confirm a persisted reservation by voice.
 
-Spanish speech recognition, text-to-speech behaviour, webhook flow, authentication, payload formats, error handling, caller-number availability, test numbers, and credit requirements must be verified against current official Vonage documentation before implementation.
+The [Voice journey spec](../specs/vonage-03-voice-reservation-journey.spec.md) records the implemented routes and call flow. The [provider contract research](../specs/vonage-01-contract-verification.spec.md) records the documented contracts and limitations. The authorized [Windows walkthrough](guides/demo-runbook.md#verification-log) verified a Spanish-language call and a same-date alternative. The caller also observed a misrecognised name; the walkthrough verifies those scenarios and does not establish unrestricted speech recognition.
 
 ## Messages API
 
@@ -21,7 +21,7 @@ The MVP uses Messages API to request an SMS reservation confirmation after the r
 - SMS is the agreed MVP channel.
 - RCS is out of scope for the MVP.
 - A request accepted by Vonage is not evidence that the message reached the recipient.
-- The backend must record known delivery states and errors after their behaviour and webhooks have been verified.
+- The backend records known request and delivery outcomes. The Windows walkthrough observed receipt on the test phone and a stored `DELIVERED` status.
 - A failed notification must not cancel a confirmed reservation.
 
 The #33 adapter uses Messages v1, application JWT, and the notification UUID as `client_ref`. Sending is disabled by default; configure each developer's application and sender locally as described in the [setup guide](setup.md). The approved request and outcome rules, including retry handling and SMS wording, are recorded in the [notification spec](../specs/notifications-01-persistence.spec.md#sms-request-after-confirmation). Keep SDK request logging disabled because it may expose credentials or message content.

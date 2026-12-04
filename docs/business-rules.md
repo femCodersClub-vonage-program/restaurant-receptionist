@@ -64,7 +64,7 @@ This document records the approved functional rules for the Restaurant Reception
 - A message failure must not delete or cancel a confirmed reservation.
 - Persist the notification's known status and failure reason, when available. Distinguish an SMS deliberately not requested from a request or delivery failure.
 - Distinguish a request accepted by Vonage from confirmed delivery to the recipient.
-- Initial internal states may include `PENDING`, `SENT`, `DELIVERED`, and `FAILED`; final states must match verified provider behaviour.
+- Follow the [implemented notification states and transitions](../specs/notifications-01-persistence.spec.md#states-and-transitions). Request acceptance and delivery are separate outcomes.
 
 ## RN-07: Staff dashboard and manual reservations
 
@@ -110,6 +110,5 @@ This document records the approved functional rules for the Restaurant Reception
 
 The following items are intentionally open and must not be implemented from assumptions:
 
-- Provider-dependent details of Voice speech capture and Messages status mapping remain subject to the mentor-reviewed findings of #26; do not infer provider contracts from these product rules.
-- The manual SMS implementation follows the telephone-first priority and needs a reviewed issue scope or follow-up issue after #26; its product policy is approved in RN-06 to RN-08.
+- Manual SMS triggering requires separately reviewed scope. Its product policy is defined in RN-06 to RN-08.
 - The exact behaviour of post-MVP cancellation and modification, including capacity release.

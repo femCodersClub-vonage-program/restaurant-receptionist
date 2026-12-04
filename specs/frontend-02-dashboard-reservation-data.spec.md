@@ -1,7 +1,7 @@
 # Spec: Connect the dashboard to reservation data
 
 > Issue: [#11](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/11) | Branch: `feature/11-dashboard-reservation-data`
-> Status: ready
+> Status: done in [PR #52](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/pull/52)
 > Last updated: 2026-11-10
 
 ---
@@ -43,18 +43,18 @@ Connect the staff dashboard to backend endpoints that return reservations and ca
 - Business rules: [RN-01](../docs/business-rules.md#rn-01-capacity-by-service), [RN-07](../docs/business-rules.md#rn-07-staff-dashboard-and-manual-reservations)
 - Related ADRs: [ADR-002](../docs/adr/002-establish-initial-repository-layout.md)
 - Open questions or assumptions:
-  - The backend read route and response contract must be approved before this issue moves to **Ready**.
+  - The read API contract was approved and implemented in [#20](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/20).
   - The backend, not the browser, remains the source of truth for capacity.
 
 ## Technical design
 
 ### Backend
 
-Provide a read contract for a selected date that returns reservations grouped or groupable by service and a capacity summary for each service. The exact route is pending contract approval.
+The [dashboard read API contract](backend-04-dashboard-read-api.spec.md) returns reservations and backend-calculated capacity in the `LUNCH` and `DINNER` sessions for the selected date. The browser requests the route through the Next.js rewrite.
 
 | Method | Route or event | Description |
 | --- | --- | --- |
-| GET | Pending contract approval | Returns reservations and backend-calculated capacity for one selected date. |
+| GET | `/api/reservations?date=YYYY-MM-DD` | Returns both service sessions for one selected date. |
 
 ### Frontend
 

@@ -1,6 +1,11 @@
 # Restaurant Receptionist
 
-Restaurant Receptionist is a FemCoders Club pilot project developed in collaboration with Vonage.
+[![CI on develop](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/actions/workflows/ci.yml?query=branch%3Adevelop)
+[![Vonage Voice API](https://img.shields.io/badge/Vonage-Voice%20API-24292f)](docs/vonage-integration.md)
+[![Vonage Messages API for SMS](https://img.shields.io/badge/Vonage-Messages%20API%20%28SMS%29-24292f)](docs/vonage-integration.md)
+[![License: MIT](https://img.shields.io/badge/License-MIT-3b6ea5)](LICENSE)
+
+Restaurant Receptionist is a Spanish-language telephone receptionist for a fictional restaurant. It takes reservation calls, checks availability, and sends SMS confirmations when eligible. Staff can view and add reservations in a web dashboard. The project was developed as a FemCoders Club pilot in collaboration with Vonage.
 
 ## Problem
 
@@ -8,20 +13,12 @@ During peak service hours, restaurant staff may be unable to answer incoming cal
 
 The same problem can occur before opening hours, when staff may be preparing the restaurant, cleaning, preparing food, or completing operational tasks and cannot answer the phone.
 
-## Goal
-
-Build a telephone receptionist for a fictional restaurant. The MVP will handle reservation calls, collect reservation details, validate capacity, persist confirmed reservations, request an SMS confirmation, and provide a basic dashboard for restaurant staff.
-
 ## MVP scope
 
-- Guided telephone flow using Vonage Voice API.
-- Reservation data: customer name, phone number, date, arrival time, and party size.
-- Capacity managed independently for lunch and dinner services.
-- Explicit customer confirmation before a reservation is persisted.
-- Idempotent handling of repeated events for the same reservation attempt and safe handling of concurrent capacity checks; separate confirmed calls may create reservations with the same contact details.
-- Eligible reservation message requests through Vonage Messages API. A contact number that cannot receive SMS or a messaging failure must not cancel a confirmed reservation.
-- Basic dashboard showing reservations and capacity by date and service, with manual reservation creation that uses the same backend validation rules as telephone reservations.
-- Automated tests for critical business rules.
+- **Telephone reservations:** Vonage Voice guides the caller through the booking, reads the details back in Spanish, and asks for explicit confirmation before saving.
+- **Capacity:** Lunch and dinner each have 30 places per date. If the requested service is full, the flow can offer the other service on the same day. Concurrent bookings share the same capacity checks, and repeated events for one attempt do not create duplicate reservations.
+- **SMS confirmation:** Vonage Messages requests an SMS for eligible telephone bookings after they are saved. An ineligible number or SMS failure does not cancel the reservation.
+- **Staff dashboard:** View bookings and capacity by date and service. Create manual reservations using the same backend validation and capacity rules as telephone bookings.
 
 The MVP excludes conversational AI, table allocation, multiple restaurants, RCS, Verify/Silent Authentication, and real customer data.
 
@@ -38,11 +35,14 @@ The MVP excludes conversational AI, table allocation, multiple restaurants, RCS,
 
 Framework-managed library versions, API contracts, deployment and CI configuration are recorded as they are approved. See [ADR-005](docs/adr/005-pin-initial-runtime-and-tooling-versions.md) for the initial version policy.
 
-## Project status
+## Demo and validation
 
-Initial technical setup is complete. The backend and frontend scaffolding, local PostgreSQL configuration, verified local commands, and GitHub Actions CI are available. The initial confirmed-reservation persistence model is implemented; reservation workflows, capacity management, notifications, and dashboard integration remain future work.
+The MVP has been verified locally with live Vonage calls. The walkthrough confirmed a telephone booking, its appearance in the dashboard, and SMS delivery. A second call confirmed the same-date alternative and verified that no SMS was requested when the caller said the contact could not receive one. The automated integration suite uses PostgreSQL with Testcontainers and Vonage test doubles.
 
-## Clone the repository
+- [Controlled demo runbook](docs/guides/demo-runbook.md) — setup, walkthrough, and verification log.
+- [Railway preview](https://frontend-production-0ec90691.up.railway.app/) — final deployment validation is tracked in [#62](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/62). Use fictional reservation data in the public preview.
+
+## Run locally
 
 ```bash
 git clone https://github.com/femCodersClub-vonage-program/restaurant-receptionist.git
@@ -70,12 +70,12 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) before contributing. Contributors work f
 
 ## Team
 
-| Name | Role | GitHub |
-| --- | --- | --- |
-| Gabriela Bustamante | Project mentor and tech lead | [GabyB73](https://github.com/GabyB73) |
-| Andrea | Participant | [androsrivas](https://github.com/androsrivas) |
-| Inés | Participant | [isalvama](https://github.com/isalvama) |
-| Joana | Participant | [JoneJoana](https://github.com/JoneJoana) |
+| Name | Role | GitHub | LinkedIn |
+| --- | --- | --- | --- |
+| Gabriela Bustamante | Project mentor and tech lead | [GabyB73](https://github.com/GabyB73) | [LinkedIn](https://www.linkedin.com/in/gabriela-bustamante-) |
+| Andrea Ros | Participant | [androsrivas](https://github.com/androsrivas) | [LinkedIn](https://www.linkedin.com/in/androsrivas) |
+| Inés Salvans | Participant | [isalvama](https://github.com/isalvama) | [LinkedIn](https://www.linkedin.com/in/ines-salvans-marsal) |
+| Joana Jane Fernandez | Participant | [JoneJoana](https://github.com/JoneJoana) | [LinkedIn](https://www.linkedin.com/in/joanajanefernandez/es) |
 
 ## License
 

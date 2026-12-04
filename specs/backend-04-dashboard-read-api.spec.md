@@ -1,7 +1,7 @@
 # Spec: Expose dashboard reservation and capacity data
 
 > Issue: [#20](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/20) | Branch: `feature/20-dashboard-read-api`
-> Status: in-progress
+> Status: done in [PR #24](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/pull/24)
 > Last updated: 2026-11-16
 > Contract: approved by mentor
 

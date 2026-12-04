@@ -1,6 +1,6 @@
 # Local development setup
 
-This guide describes the initial technical setup for Restaurant Receptionist. It contains commands verified on Windows 11 and macOS Sequoia. Linux equivalents have not yet been verified by the team.
+This guide covers the local setup for Restaurant Receptionist. Basic startup commands were verified on Windows 11 and macOS Sequoia. The complete live Vonage walkthrough was verified on Windows only; see the [demo runbook](guides/demo-runbook.md#verification-log). The team has not verified the local Linux setup.
 
 The project has two independently runnable applications:
 

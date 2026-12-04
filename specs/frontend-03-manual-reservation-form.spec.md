@@ -1,7 +1,7 @@
 # Spec: Add manual reservation creation to the dashboard
 
 > Issue: [#29](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/29)
-> Status: ready
+> Status: done in [PR #61](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/pull/61)
 > Last updated: 2026-11-29
 
 ---

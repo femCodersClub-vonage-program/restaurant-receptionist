@@ -1,7 +1,7 @@
 # Spec: Create the staff dashboard shell
 
 > Issue: [#10](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/10) | Branch: `feature/10-staff-dashboard-shell`
-> Status: in-progress
+> Status: done in [PR #44](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/pull/44)
 > Last updated: 2026-11-16
 
 ---
