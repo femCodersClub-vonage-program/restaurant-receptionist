@@ -1,6 +1,6 @@
 # Controlled demo runbook
 
-Use this guide to demonstrate the fictional Restaurant Receptionist MVP from a local machine. Gabriela is completing and validating it for [issue #39](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/39), building on Joana's draft and verification notes. Anyone on the team can repeat the setup using a personal Vonage account.
+Use this guide to demonstrate the fictional Restaurant Receptionist MVP from a local machine. For [issue #39](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/39), Gabriela completed the guide and ran the authorized local walkthrough on Windows, building on Joana's draft and verification notes. Anyone on the team can repeat the setup using a personal Vonage account.
 
 The Voice, SMS request, status callback, and manual reservation implementations are available in `develop`. The [#38 integration tests](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/pull/65) exercise the combined flow with provider doubles. See the [verification log](#verification-log) for the observed local live results. Railway and real restaurant operations are outside this runbook.
 
@@ -81,4 +81,4 @@ On an unused date, create a fictional lunch booking for two at 14:00 via **New r
 | Live same-date alternative and SMS skipped | In the second call, Gabriela accepted the lunch alternative, corrected a name field and confirmed the booking. The dashboard showed two guests and 28 places available for Lunch. PostgreSQL recorded `NOT_REQUESTED_CANNOT_RECEIVE` with no provider message ID. The second scenario used a different date and preserved the first reservation and notification. | Verified locally on Windows with live Vonage. |
 | macOS startup and walkthrough | The setup guide provides macOS commands. | Pending verification for this runbook. |
 
-Close [#39](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/39) after Gabriela completes and records the authorized local walkthrough, including the starting data and reset. Keep any unverified provider status or command explicitly marked as pending.
+The verification log records the completed Windows walkthrough, including the use of a fresh date to preserve the first run's evidence. The exact example query above and a macOS walkthrough remain unverified. Invalid and silent input exhaustion were covered by automated tests and were not repeated during the live walkthrough.
