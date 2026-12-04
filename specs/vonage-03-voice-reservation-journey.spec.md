@@ -442,8 +442,11 @@ Every publicly exposed Voice endpoint requires the signed JWT enforced by the sh
 - [x] #37: PostgreSQL-backed `/input` tests cover hang-up before confirmation and hang-up after a committed confirmation. A concurrent hang-up/confirmation test verifies a consistent terminal outcome regardless of which request commits first; duplicate input is also covered.
 - [x] #37: Signed `/input` refusal and exhausted confirmation attempts end in `ENDED_WITHOUT_RESERVATION` without a reservation or draft; unit tests cover exhausted alternatives.
 - [x] #37: Unit tests cover the same-date service offer, its remaining arrival window at offer and acceptance, a date that expires during the call, the two-date limit, rejection of the currently checked date without consuming that limit, and capacity shortage after a correction. Guided capture tests cover the other service's arrival window and reuse of known fields; a signed `/input` test covers acceptance and confirmation of the other service.
-- [ ] #36/#37: Verify a backend failure or `ProviderError` consumes no caller attempt, repeats the step once, and ends the call on the second consecutive failure; the counter resets when the step progresses. The "no reservation was made" message is used only when nothing was persisted.
-- [ ] #36: Verify abandonment and expiry delete the draft row, and that deleting a session cascades to its draft.
+- [x] #36/#37: Unit tests verify that a `ProviderError` repeats the current capture, offer, or confirmation step once without consuming a caller attempt and ends the call on the second consecutive failure. A unit test verifies that entering final confirmation resets the technical-failure counter.
+- [ ] #36/#37: The full retry and termination sequence for an actual backend failure and the choice of caller-facing wording based on the persisted outcome have not been verified together. A controller test verifies the persistence-error response, and separate unit tests cover the failure messages.
+- [x] #36/#37: PostgreSQL-backed tests verify that hanging up before confirmation deletes the draft and that deleting a session cascades to its draft.
+- [x] #36: The expiry integration test verifies the stale session becomes `EXPIRED` while a recent session remains active. A service unit test verifies that expiry calls draft deletion.
+- [ ] #36: A PostgreSQL-backed expiry check that starts with an existing draft and confirms its removal is still pending.
 - [x] Verify the signature scenarios against the shared #56 verifier (integrated; no double required).
 
 ### Manual verification
