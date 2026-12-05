@@ -164,5 +164,5 @@ The approved rules RN-01 to RN-08 and their acceptance criteria are maintained i
 
 ## Open work and follow-up
 
-- Complete deployment and live verification from `main` on Railway in [#62](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/62).
+- The [Railway deployment guide](guides/railway-deployment.md) records the deployment and live verification from `main` for [#62](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/62).
 - Manual SMS triggering and cancellation or modification of confirmed reservations require separately reviewed scope.

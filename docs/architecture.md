@@ -60,4 +60,4 @@ The MVP has no separate customer entity or business-duplicate restriction. Each 
 ## Deployment and integration references
 
 - [Vonage integration](vonage-integration.md) describes the implemented webhook verification. The [controlled demo runbook](guides/demo-runbook.md#verification-log) records the verified local call and SMS outcomes.
-- The final Railway deployment and its live verification are tracked in [#62](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/62).
+- The [Railway deployment guide](guides/railway-deployment.md) records the deployed setup and live verification for [#62](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/62).

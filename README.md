@@ -40,7 +40,7 @@ Framework-managed library versions, API contracts, deployment and CI configurati
 The MVP has been verified locally with live Vonage calls. The walkthrough confirmed a telephone booking, its appearance in the dashboard, and SMS delivery. A second call confirmed the same-date alternative and verified that no SMS was requested when the caller said the contact could not receive one. The automated integration suite uses PostgreSQL with Testcontainers and Vonage test doubles.
 
 - [Controlled demo runbook](docs/guides/demo-runbook.md) — setup, walkthrough, and verification log.
-- [Railway preview](https://frontend-production-0ec90691.up.railway.app/) — final deployment validation is tracked in [#62](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/62). Use fictional reservation data in the public preview.
+- [Railway demo](https://frontend-production-0ec90691.up.railway.app/) — a live call confirmed a booking in the deployed dashboard and sent an SMS. See the [Railway deployment guide](docs/guides/railway-deployment.md) for setup and validation. Use fictional reservation data in the public demo.
 
 ## Run locally
 

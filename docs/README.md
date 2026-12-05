@@ -22,4 +22,4 @@ This directory contains approved project documentation that should remain useful
 
 ## Deployment documentation
 
-The final Railway configuration, deployment steps, and validation are tracked in [#62](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/62). The local runbook records the separate verification performed on Windows.
+The [Railway deployment guide](guides/railway-deployment.md) records the configuration and live validation for [#62](https://github.com/femCodersClub-vonage-program/restaurant-receptionist/issues/62). The local runbook records the separate verification performed on Windows.
