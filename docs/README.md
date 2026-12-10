@@ -4,6 +4,7 @@ This directory contains approved project documentation that should remain useful
 
 ## Available documents
 
+- [Final demo video (English subtitles)](demo/restaurant-receptionist-final-demo-en.mp4): project presentation and reservation scenarios with phone numbers redacted.
 - [MVP specification](mvp-specification.md): product scope, constraints, and priority scenarios.
 - [Business rules](business-rules.md): approved reservation rules and acceptance criteria.
 - [Architecture](architecture.md): high-level components, boundaries, and confirmed technical decisions.
